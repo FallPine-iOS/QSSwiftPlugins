@@ -1,2 +1,32 @@
 # QSSwiftPlugins
-原生自定义插件集合
+
+在 `Plugins/` 中集中开发，每个目录都是独立的 Swift Package，使用各自的依赖、版本和发布仓库。仅安装 JSON 插件时无需解析 Google 广告依赖。
+
+| 插件与用法 | 支持平台 | 依赖 | 首次发布后的 SPM 地址 |
+| --- | --- | --- | --- |
+| [QSJSONParser](Plugins/QSJSONParser/README.md) | iOS 15、watchOS 8、macOS 12、tvOS 15、visionOS 1 及以上 | Foundation | `https://github.com/FallPine-iOS/QSJSONParser-SPM.git` |
+| [QSAdManager](Plugins/QSAdManager/README.md) | iOS 15 及以上 | UIKit、Google Mobile Ads、UMP | `https://github.com/FallPine-iOS/QSAdManager-SPM.git` |
+
+## 安装与开发
+
+- 本地使用时，在 Xcode 的 **File → Add Package Dependencies → Add Local** 中选择 `Plugins/QSJSONParser` 或 `Plugins/QSAdManager`。仓库根目录只管理源码和脚本。
+- 远程安装时，使用上表中对应的独立仓库地址，选择已经发布的版本并添加同名产品。Swift 中仍然使用 `import QSJSONParser` 和 `import QSAdManager`。
+- 各插件的最低清单版本为 Swift tools 5.9。构建广告插件时还要满足所选 Google SDK 的 Xcode 要求。
+- 在根目录执行 `swift test --package-path Plugins/QSJSONParser` 运行 JSON 测试。每个插件目录下的 README 均可独立阅读。
+
+## 发布
+
+安装 Xcode、Git 和 [GitHub CLI](https://cli.github.com/)，并配置 Git 提交身份和 GitHub HTTPS 推送权限。首次使用可执行 `gh auth login`，需要用该登录凭据推送时执行 `gh auth setup-git`。账号需要有权向 FallPine-iOS 推送，并在首次发布时创建公开仓库。
+
+在主仓库提交目标插件的修改后，执行对应命令。以下版本号仅为示例，**执行命令会向 GitHub 公开发布插件**。
+
+```bash
+./Scripts/publish.sh QSJSONParser 1.0.0
+./Scripts/publish.sh QSAdManager 1.0.0
+```
+
+[发布脚本](Scripts/publish.sh) 仅检查目标插件目录，包括暂存、未暂存及未跟踪的文件。其他插件的修改不影响发布。版本使用三段数字，不带 `v`。若远程已存在该版本，脚本会停止并根据最新版本建议下一个修订号。
+
+脚本从本地 HEAD 提取该插件的快照，使用同名 Scheme 对通用 iOS 真机目标执行免签名 Release 编译。构建成功后，若发布仓库不存在，脚本会创建公开仓库 `FallPine-iOS/<插件名>-SPM`。随后将插件快照作为发布仓库的完整内容，保留提交历史，并一次性推送默认分支和版本标签。推送失败不会覆盖已有标签。
+
+发布仓库只用于分发。请在本仓库修改源码、README 和许可证，单独维护在发布仓库中的文件可能在下次同步时被移除。
