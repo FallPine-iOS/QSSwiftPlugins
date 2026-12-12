@@ -1,0 +1,32 @@
+{
+  "pins" : [
+    {
+      "identity" : "alamofire",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Alamofire/Alamofire.git",
+      "state" : {
+        "revision" : "bda9ed57d72988a3a2ada33d824583541f86eac6",
+        "version" : "5.12.2"
+      }
+    },
+    {
+      "identity" : "qsjsonparser-spm",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/FallPine-iOS/QSJSONParser-SPM.git",
+      "state" : {
+        "revision" : "a46217ef400372309a739ff7d8b04c610ed450d3",
+        "version" : "1.0.0"
+      }
+    },
+    {
+      "identity" : "qsmodelconvert-spm",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/FallPine-iOS/QSModelConvert-SPM.git",
+      "state" : {
+        "revision" : "315607baca33d072d1e172bbd5534d4f34ef4b28",
+        "version" : "1.0.0"
+      }
+    }
+  ],
+  "version" : 2
+}
