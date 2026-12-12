@@ -1,0 +1,14 @@
+{
+  "pins" : [
+    {
+      "identity" : "qsjsonparser-spm",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/FallPine-iOS/QSJSONParser-SPM.git",
+      "state" : {
+        "revision" : "a46217ef400372309a739ff7d8b04c610ed450d3",
+        "version" : "1.0.0"
+      }
+    }
+  ],
+  "version" : 2
+}
