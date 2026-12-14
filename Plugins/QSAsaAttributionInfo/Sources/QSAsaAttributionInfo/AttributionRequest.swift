@@ -1,3 +1,4 @@
+import AdServices
 import Foundation
 
 /// 一轮查询独享 Token 和重试次数，结束时一起释放。
@@ -21,6 +22,8 @@ struct AttributionRequest {
                     continue
                 }
                 return Task.isCancelled ? nil : token
+            } catch AAAttributionError.platformNotSupported {
+                return nil
             } catch {
                 await retry(reason: "获取 Token 失败，错误码 \((error as NSError).code)")
             }

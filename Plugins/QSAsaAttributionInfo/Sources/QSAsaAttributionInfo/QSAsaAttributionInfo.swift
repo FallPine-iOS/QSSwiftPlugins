@@ -1,8 +1,8 @@
-#if os(iOS)
+#if os(iOS) || os(macOS) || os(visionOS)
 import AdServices
 import Foundation
 
-/// Apple Ads 广告归因。失败持续重试，取消调用方的 Task 后返回 nil。
+/// Apple Ads 广告归因。平台不支持或调用方取消时返回 nil，其他错误持续重试。
 public enum QSAsaAttributionInfo {
     /// Custom Funcs
 

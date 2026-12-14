@@ -1,3 +1,4 @@
+import AdServices
 import XCTest
 @testable import QSAsaAttributionInfo
 
@@ -49,6 +50,29 @@ final class AttributionRequestTests: XCTestCase {
         let data = await task.value
         XCTAssertEqual(data, Data(#"{"attribution":false}"#.utf8))
         XCTAssertEqual(script.tokens, ["token-1", "token-1", "token-2"])
+    }
+
+    func testUnsupportedPlatformStopsBothLookups() async {
+        let script = AttributionScript()
+        let task = Task {
+            var request = AttributionRequest(session: .shared) {
+                _ = script.issueToken()
+                throw NSError(domain: AAAttributionErrorDomain,
+                              code: AAAttributionError.Code.platformNotSupported.rawValue)
+            }
+            let token = await request.getToken()
+            let data = await request.getData()
+            XCTAssertNil(token)
+            XCTAssertNil(data)
+        }
+        let timeout = Task {
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+            task.cancel()
+        }
+        defer { timeout.cancel() }
+        await task.value
+        XCTAssertFalse(task.isCancelled)
+        XCTAssertEqual(script.issueToken(), "token-3")
     }
 
     func testTokenRetriesAfterError() async {

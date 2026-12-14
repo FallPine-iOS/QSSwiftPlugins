@@ -123,6 +123,11 @@ final class QSSubscriptionReportTests: XCTestCase {
         ])
     }
 
+    func testUnsupportedPlatformUsesEmptyToken() async {
+        let token = await SubscriptionReportRequest.attributionToken { nil }
+        XCTAssertEqual(token, "")
+    }
+
     func testTokenSuccessAndFiveSecondTimeout() async {
         let available = await SubscriptionReportRequest.attributionToken { "token" }
         XCTAssertEqual(available, "token")

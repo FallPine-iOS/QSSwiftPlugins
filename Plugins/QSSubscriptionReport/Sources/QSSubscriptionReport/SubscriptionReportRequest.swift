@@ -2,10 +2,10 @@ import Foundation
 import QSAesEncrypt
 import QSJSONParser
 import QSNetRequest
-#if os(iOS)
-import QSAsaAttributionInfo
 import QSDeviceInfo
 import QSIpLocation
+#if os(iOS) || os(macOS) || os(visionOS)
+import QSAsaAttributionInfo
 #endif
 
 struct SubscriptionReportRequest: Sendable {
@@ -18,13 +18,16 @@ struct SubscriptionReportRequest: Sendable {
 
     /// Custom Funcs
 
-    #if os(iOS)
     /// nil 表示设备标识暂不可用，保留原始任务稍后重试。
     func prepare(input: SubscriptionReportInput) async throws -> String? {
         guard let userId = await QSDeviceInfo.getUserId(),
               !userId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         async let location = QSIpLocation.getIpLocation()
+        #if os(iOS) || os(macOS) || os(visionOS)
         let token = await Self.attributionToken { await QSAsaAttributionInfo.getAttributionToken() }
+        #else
+        let token = ""
+        #endif
         let version = await QSDeviceInfo.getDeviceOSVersion()
         let timezone = await location?.timezone ?? ""
         try Task.checkCancellation()
@@ -34,7 +37,6 @@ struct SubscriptionReportRequest: Sendable {
             deviceModel: QSDeviceInfo.getDeviceModel(), deviceOSVersion: version
         )
     }
-    #endif
 
     static func attributionToken(lookup: @escaping @Sendable () async -> String?) async -> String {
         // 取消当前等待者，其他插件对共享 ASA 请求的等待不受影响。

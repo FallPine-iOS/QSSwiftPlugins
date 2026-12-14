@@ -51,13 +51,20 @@ fi
 # 固定已提交的目录快照，构建生成的文件不会进入发布仓库。
 mkdir "$source_dir"
 git archive "$tree" | tar -xf - -C "$source_dir"
-echo "正在验证 $plugin $version 的 iOS Release 构建…"
-(
-    cd "$source_dir" || exit 1
-    xcodebuild -quiet -scheme "$plugin" -configuration Release \
-        -destination 'generic/platform=iOS' -derivedDataPath "$work/DerivedData" \
-        CODE_SIGNING_ALLOWED=NO build
-) || fail "Release 编译失败，未发布任何内容。"
+platforms=(iOS)
+case "$plugin" in
+    QSAsaAttributionInfo|QSAttributionReport) platforms+=(macOS visionOS) ;;
+    QSUserRegister|QSSubscriptionReport) platforms+=(macOS visionOS watchOS tvOS) ;;
+esac
+for platform in "${platforms[@]}"; do
+    echo "正在验证 $plugin $version 的 $platform Release 构建…"
+    (
+        cd "$source_dir" || exit 1
+        xcodebuild -quiet -scheme "$plugin" -configuration Release \
+            -destination "generic/platform=$platform" -derivedDataPath "$work/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO build
+    ) || fail "$platform Release 编译失败，未发布任何内容。"
+done
 
 if [[ $create == true ]]; then
     gh repo create "$repository" --public

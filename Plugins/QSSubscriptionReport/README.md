@@ -1,12 +1,12 @@
 # QSSubscriptionReport
 
-将宿主已验证的 iOS 订阅交易加密上报到指定业务接口，失败时自动补报。宿主决定哪些交易需要上报，负责购买、验签和权益管理。插件不监听 StoreKit，也不依赖内购或推送 SDK。
+将宿主已验证的订阅交易加密上报到指定业务接口，失败时自动补报。宿主决定哪些交易需要上报，负责购买、验签和权益管理。插件不监听 StoreKit，也不依赖内购或推送 SDK。
 
-最低 iOS 15，使用 Swift Package Manager。包清单采用 Swift tools 5.9，QSNetRequest 需要 Swift 6.0 或更新的工具链。macOS 12 仅用于运行离线测试。
+支持iOS 15、macOS 12、visionOS 1、watchOS 9、tvOS 15 及以上版本，使用 Swift Package Manager。包清单采用 Swift tools 5.9，QSNetRequest 需要 Swift 6.0 或更新的工具链。
 
 ## 安装与接入
 
-在 Xcode 的 **File → Add Package Dependencies → Add Local** 选择本目录并添加同名产品。远程接入可通过 `https://github.com/FallPine-iOS/QSSubscriptionReport-SPM.git` 安装 1.0.0 或更高版本。SwiftPM 会解析 QSDeviceInfo、QSIpLocation、QSAsaAttributionInfo、QSJSONParser、QSAesEncrypt、QSNetRequest、QSSharedPreferences 和 QSLog。
+在 Xcode 的 **File → Add Package Dependencies → Add Local** 选择本目录并添加同名产品。本地开发使用相邻的 QSAsaAttributionInfo，独立分发需要 QSAsaAttributionInfo 1.0.1 或更高版本。远程接入可通过 `https://github.com/FallPine-iOS/QSSubscriptionReport-SPM.git` 安装 1.0.1 或更高版本。SwiftPM 会解析 QSDeviceInfo、QSIpLocation、QSAsaAttributionInfo、QSJSONParser、QSAesEncrypt、QSNetRequest、QSSharedPreferences 和 QSLog。
 
 每次启动时先配置接口。配置成功自动恢复匹配的任务。宿主拿到交易后，调用第二个方法。
 
@@ -51,7 +51,7 @@ func reportSubscription(fcmId: String, originalID: String, purchaseTimeMs: Int64
 
 ## 数据与协议
 
-QSDeviceInfo 自动获取当前 App 的设备用户标识、版本、设备类型、型号和系统版本。QSIpLocation 通过外部 IP 查询服务获取时区，查询失败使用空字符串。QSAsaAttributionInfo 只获取 Apple Ads Token，最多等待 5 秒，超时取消本次等待并传空字符串。不会上传完整归因字典。
+QSDeviceInfo 自动获取当前 App 的设备用户标识、版本、设备类型、型号和系统版本。QSIpLocation 通过外部 IP 查询服务获取时区，查询失败使用空字符串。iOS、macOS 和 visionOS 通过 QSAsaAttributionInfo 获取 Apple Ads Token，最多等待 5 秒。超时或平台不支持时传空字符串。watchOS、tvOS 跳过查询并传空字符串。不会上传完整归因字典。
 
 QSJSONParser 将 11 个字段序列化为 JSON，所有值均为字符串，包括原始购买时间。QSAesEncrypt 依照服务端协议使用 AES-CBC、PKCS#7 和标准 Base64。QSNetRequest 发送 JSON POST，正文为 `{"data":"<密文>"}`，请求头携带 `sct`。只有 HTTP 请求成功且响应 JSON 对象中的 `code` 为数字 0 才算成功，字符串 `"0"` 和布尔值 `false` 均按失败处理。
 

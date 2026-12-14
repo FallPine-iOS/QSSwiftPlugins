@@ -4,7 +4,7 @@ import QSIpLocation
 import QSJSONParser
 import QSLog
 import QSNetRequest
-#if os(iOS)
+#if os(iOS) || os(macOS) || os(visionOS)
 import QSAsaAttributionInfo
 import QSDeviceInfo
 #endif
@@ -12,7 +12,7 @@ import QSDeviceInfo
 struct AttributionReportRequest: Sendable {
     /// Custom Funcs
 
-    #if os(iOS)
+    #if os(iOS) || os(macOS) || os(visionOS)
     func run() async -> Bool {
         do {
             guard let data = try await prepare() else { return false }
@@ -25,8 +25,8 @@ struct AttributionReportRequest: Sendable {
 
     private func prepare() async throws -> String? {
         // 两个 ASA 接口各自处理获取失败时的重试，归因字典中的 false 也要上报。
-        let token = await QSAsaAttributionInfo.getAttributionToken() ?? ""
-        guard !Task.isCancelled, let attribution = await QSAsaAttributionInfo.getAttributionInfo(),
+        guard let token = await QSAsaAttributionInfo.getAttributionToken(), !Task.isCancelled,
+              let attribution = await QSAsaAttributionInfo.getAttributionInfo(),
               !attribution.isEmpty else { return nil }
         let location = await QSIpLocation.getIpLocation()
         let version = await QSDeviceInfo.getDeviceOSVersion()

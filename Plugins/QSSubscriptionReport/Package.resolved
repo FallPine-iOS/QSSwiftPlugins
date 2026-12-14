@@ -19,15 +19,6 @@
       }
     },
     {
-      "identity" : "qsasaattributioninfo-spm",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/FallPine-iOS/QSAsaAttributionInfo-SPM.git",
-      "state" : {
-        "revision" : "ff338a62f5e98ee17addbe86e98e7cdafe7a4f1a",
-        "version" : "1.0.0"
-      }
-    },
-    {
       "identity" : "qsdeviceinfo-spm",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/FallPine-iOS/QSDeviceInfo-SPM.git",

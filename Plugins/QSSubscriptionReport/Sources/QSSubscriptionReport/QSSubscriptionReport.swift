@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 
 /// 由宿主提交已验证的订阅交易。两种调用按提交顺序异步处理。
@@ -61,4 +60,3 @@ public enum QSSubscriptionReport {
         return continuation
     }()
 }
-#endif

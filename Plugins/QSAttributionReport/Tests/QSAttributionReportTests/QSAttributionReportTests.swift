@@ -90,6 +90,20 @@ final class QSAttributionReportTests: XCTestCase {
         XCTAssertNotNil(pending)
     }
 
+    func testUnavailableAttributionDoesNotMarkSuccess() async {
+        let manager = makeManager()
+        await manager.configure(config: config())
+        let first = await start(manager: manager)
+        XCTAssertNotNil(first)
+        await manager.finish(userId: "A", success: false)
+        let retry = await start(manager: manager)
+        XCTAssertNotNil(retry)
+        let restarted = makeManager()
+        await restarted.configure(config: config())
+        let afterRestart = await start(manager: restarted)
+        XCTAssertNotNil(afterRestart)
+    }
+
     func testInvalidConfigurationDoesNotReusePreviousEndpoint() async {
         let manager = makeManager()
         await manager.configure(config: config())

@@ -1,10 +1,10 @@
 # QSAttributionReport
 
-在 iOS 应用中获取 Apple Ads（ASA）归因信息，按设备用户标识加密上报到宿主指定的业务接口。仅支持 Swift Package Manager，最低 iOS 15。包清单使用 Swift tools 5.9，QSNetRequest 需要 Swift 6.0 或更新的工具链。清单中的 macOS 12 用于运行离线测试，上报入口只在 iOS 编译。
+在 iOS、macOS 和 visionOS 应用中获取 Apple Ads（ASA）归因信息，按设备用户标识加密上报到宿主指定的业务接口。仅支持 Swift Package Manager，支持iOS 15、macOS 12、visionOS 1 及以上版本。包清单使用 Swift tools 5.9，QSNetRequest 需要 Swift 6.0 或更新的工具链。
 
 ## 安装
 
-在 Xcode 的 **File → Add Package Dependencies → Add Local** 选择本目录，给应用 Target 添加同名产品。远程接入可使用 `https://github.com/FallPine-iOS/QSAttributionReport-SPM.git` 安装 1.0.1 或更高版本。
+在 Xcode 的 **File → Add Package Dependencies → Add Local** 选择本目录，给应用 Target 添加同名产品。本地开发使用相邻的 QSAsaAttributionInfo，独立分发需要 QSAsaAttributionInfo 1.0.1 或更高版本。远程接入可使用 `https://github.com/FallPine-iOS/QSAttributionReport-SPM.git` 安装 1.0.2 或更高版本。
 
 SPM 会解析 QSAsaAttributionInfo、QSDeviceInfo、QSIpLocation、QSJSONParser、QSAesEncrypt、QSNetRequest 和 QSLog，业务代码只需导入 QSAttributionReport。
 
@@ -59,7 +59,7 @@ func reportAttribution(fcmId: String, locale: String, pushState: Bool) {
 
 QSDeviceInfo 提供 App 版本、设备类型、硬件型号和系统版本。QSIpLocation 根据出口 IP 查询国家、省市、时区和 IP 地址，缺失值使用空字符串。该依赖会访问外部 IP 查询服务，并可缓存结果 24 小时。
 
-QSAsaAttributionInfo 分别获取 Token 和 Apple 原始归因字典。两个接口独立获取 Token，上传的 Token 与实际查询使用的 Token 可能不同。归因获取失败由该依赖持续重试。包含 `"attribution": false` 的有效字典也会正常上传。
+QSAsaAttributionInfo 分别获取 Token 和 Apple 原始归因字典。两个接口独立获取 Token，上传的 Token 与实际查询使用的 Token 可能不同。系统明确返回 `platformNotSupported` 时停止本次上报，不记录成功。其他获取错误由该依赖持续重试。包含 `"attribution": false` 的有效字典也会正常上传。
 
 QSJSONParser 将参数序列化成 UTF-8 JSON，QSAesEncrypt 按 AES-CBC、PKCS#7 和标准 Base64 编码。QSNetRequest 发送 JSON POST 请求，正文为 `{"data":"<密文>"}`，请求头包含 `sct`。仅 HTTP 成功并且响应 JSON 对象中的 `code` 为数字 0 时记录成功。字符串 `"0"` 和布尔值 `false` 均按失败处理。
 
@@ -74,7 +74,7 @@ QSJSONParser 将参数序列化成 UTF-8 JSON，QSAesEncrypt 按 AES-CBC、PKCS#
 
 [隐私清单](Sources/QSAttributionReport/PrivacyInfo.xcprivacy) 按自有服务端进行与用户关联的归因分析、无跨公司跟踪的用途声明，并列出 UserDefaults 使用原因。接入方应核对实际服务端用途、数据共享和留存方式。参见 Apple 的[数据使用声明说明](https://developer.apple.com/documentation/bundleresources/describing-data-use-in-privacy-manifests)。
 
-在本目录运行以下命令。测试通过隔离的 UserDefaults 和本机回环 HTTP 服务验证设备标识获取重试、去重、配置更新、字段映射、加密、请求协议与补报。真实 Apple 归因和业务接口联调需要在接入后的 iOS 应用中完成。
+在本目录运行以下命令。测试通过隔离的 UserDefaults 和本机回环 HTTP 服务验证设备标识获取重试、去重、配置更新、字段映射、加密、请求协议与补报。真实 Apple 归因和业务接口联调需要在各平台宿主应用中完成。
 
 ```bash
 swift test
