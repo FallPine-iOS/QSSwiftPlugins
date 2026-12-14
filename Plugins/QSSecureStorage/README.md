@@ -20,14 +20,26 @@ Swift tools 5.9，最低系统版本为 iOS 15、watchOS 8、macOS 12、tvOS 15 
 
 ## 私有存储
 
-静态方法使用当前 Target 的私有访问组。请在宿主 App 或扩展的 Info.plist 中添加字符串配置，将示例值替换为实际签名使用的 App ID Prefix。
+### 使用 Xcode 自动配置（推荐）
+
+静态方法使用当前 Target 的私有访问组。在需要私有存储的 App 或扩展 Target 的 `Info.plist` 中，将以下键值添加到顶层 `<dict>` 内。仅使用共享存储时可跳过此步骤。
 
 ```xml
 <key>QSSecureStorageAppIdentifierPrefix</key>
-<string>ABCDE12345</string>
+<string>$(AppIdentifierPrefix)</string>
 ```
 
-仅填 10 位字母或数字组成的前缀，允许末尾带一个点。插件自动拼接当前 Bundle Identifier。请核对最终构建产物中的值和签名中的应用标识，历史项目的 [App ID Prefix 可能不同于 Team ID](https://developer.apple.com/library/archive/technotes/tn2311/)。缺少配置或格式无效时，私有操作抛出错误，不会回退到默认访问组。
+在 Target 的 **Build Settings** 中确认 **Expand Build Settings in Info.plist File**（`INFOPLIST_EXPAND_BUILD_SETTINGS`）为 `YES`。如果 Xcode 自动生成 `Info.plist` 且项目中没有对应文件，可新建一个属性列表文件写入上述配置，将 **Info.plist File**（`INFOPLIST_FILE`）设为该文件的项目相对路径，并保留 `GENERATE_INFOPLIST_FILE = YES`。Xcode 会在构建时[合并配置并展开变量](https://developer.apple.com/documentation/xcode/build-settings-reference)。
+
+例如，Xcode 将 `$(AppIdentifierPrefix)` 展开为 `ABCDE12345.` 时，插件会处理末尾的点，并自动拼接当前 Bundle Identifier。若 Bundle Identifier 为 `com.example.demo`，私有访问组就是 `ABCDE12345.com.example.demo`。无需手动追加点或 Bundle Identifier。
+
+### 手动配置与排查
+
+禁用代码签名（`CODE_SIGNING_ALLOWED = NO`）时，变量可能展开为空。若遇到 `invalidAppIdentifierPrefix`，请检查构建产物中 `Info.plist` 的实际值。配置缺失或格式无效时，插件不会回退到默认访问组。
+
+如需手动配置，可将上述字符串替换为签名实际使用的 10 位字母数字前缀，例如 `ABCDE12345`。可在 Apple Developer 的 **Certificates, Identifiers & Profiles → Identifiers** 中选择对应 App ID 查看。历史项目的 [App ID Prefix 可能不同于 Team ID](https://developer.apple.com/library/archive/technotes/tn2311/)，请勿直接用 `$(DEVELOPMENT_TEAM)` 替代。
+
+### 私有读写示例
 
 ```swift
 import Foundation
