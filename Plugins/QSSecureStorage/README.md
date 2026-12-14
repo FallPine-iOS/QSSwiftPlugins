@@ -6,13 +6,13 @@ Swift tools 5.9，最低系统版本为 iOS 15、watchOS 8、macOS 12、tvOS 15 
 
 ## 安装
 
-在 Xcode 的 **File → Add Package Dependencies** 中输入 `https://github.com/FallPine-iOS/QSSecureStorage-SPM.git`，选择从 `1.0.0` 起的兼容版本，并将产品 `QSSecureStorage` 添加到所需 Target。本地开发可通过 **Add Local** 选择包含此 README 的目录。
+在 Xcode 的 **File → Add Package Dependencies** 中输入 `https://github.com/FallPine-iOS/QSSecureStorage-SPM.git`，选择从 `1.0.1` 起的兼容版本，并将产品 `QSSecureStorage` 添加到所需 Target。本地开发可通过 **Add Local** 选择包含此 README 的目录。
 
 在其他 Swift 包中使用时，将以下声明分别加入包和目标的依赖列表。
 
 ```swift
 // Package.dependencies
-.package(url: "https://github.com/FallPine-iOS/QSSecureStorage-SPM.git", from: "1.0.0")
+.package(url: "https://github.com/FallPine-iOS/QSSecureStorage-SPM.git", from: "1.0.1")
 
 // Target.dependencies
 .product(name: "QSSecureStorage", package: "QSSecureStorage-SPM")
@@ -54,6 +54,25 @@ func readToken() async throws -> String? {
     try await QSSecureStorage.getString(key: "token")
 }
 ```
+
+### 从 iOS 版 qs_secure_storage 升级
+
+从 `1.0.1` 起，iOS 私有存储支持按键自动迁移 Flutter 旧数据。配置好私有访问组后，继续使用原来的键调用 `getString(key:)` 或 `getData(key:)` 即可，无需单独调用迁移方法。
+
+1. 优先读取 Swift 私有记录。仅在记录不存在时查找同一私有访问组、同一键的 Flutter 默认记录。读取失败时直接抛错。
+2. 将非空 UTF-8 字符串的原始字节写入新空间，采用新版的本机访问策略。并发写入时已有新值优先。
+3. 回读新记录并逐字节校验，确认旧值未变化后仅删除对应的旧记录。迁移成功后，回滚到 Flutter 版将无法再从旧空间读取该键。旧版空字符串仍可读取，但不会写入新空间或删除旧记录。
+
+| 操作 | 对 Flutter 旧记录的影响 |
+| --- | --- |
+| `contains(key:)` | 同时检查未被屏蔽的旧记录，不读取内容、不迁移 |
+| `setString`、`setData` | 仅写入新空间，不覆盖或清理旧记录 |
+| `delete(key:)` | 若有旧记录，在独立的钥匙串空间记录该键已删除，防止后续重新导入 |
+| `deleteAll()` | 清空新私有空间。若仍有旧记录，持久阻止整个旧空间再次导入，不批量删除旧记录 |
+
+**兼容范围**限于 iOS 私有访问组内的默认通用密码记录，Service 为 `flutter_secure_storage_service`，不同步 iCloud，访问策略为 `WhenUnlocked`。首次迁移需要设备解锁。共享存储、其他访问组和其他平台不参与迁移。
+
+旧 Service 可能由多个 Flutter 模块共用，插件无法区分同一访问组下使用同一默认配置和同名键的写入方。升级前请确认键的归属，避免两版同时写入。删除标记只影响新版读取，旧记录仍可能被旧版读取。涉及退出登录时，业务端仍需使令牌失效。
 
 ## 共享存储
 
@@ -106,7 +125,7 @@ func readSharedToken() async throws -> String? {
 
 **清空共享空间会影响所有使用该空间的 App 和扩展。** `QSSecureStorage.deleteAll()` 只清空当前私有空间，`shared.deleteAll()` 只清空该实例对应的共享空间。
 
-- 从早期本地版本升级时，原先已在当前私有组且 Service 相同的数据仍可读取。其他访问组或 Flutter 旧数据不会自动迁移。不要把其他 Target 授权到需要保持私有的访问组。
+- 从早期本地版本升级时，原先已在当前私有组且 Service 相同的数据仍可读取。不会跨访问组迁移。不要把其他 Target 授权到需要保持私有的访问组。
 - 关闭 iCloud 钥匙串同步。采用 [AfterFirstUnlockThisDeviceOnly](https://developer.apple.com/documentation/security/ksecattraccessibleafterfirstunlockthisdeviceonly)，设备重启后需先解锁一次，此后锁屏时仍可访问，备份恢复到另一台设备时数据不会迁移。
 - macOS 使用数据保护钥匙串。宿主需要有效的签名与钥匙串访问权限，详见 [Apple TN3137](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains)。
 - [Apple 没有保证卸载后的保留行为](https://developer.apple.com/forums/thread/36442)。退出登录时应主动删除凭证，重装后也应处理数据缺失或令牌失效的情况。
@@ -124,4 +143,5 @@ func readSharedToken() async throws -> String? {
 | `invalidAccessGroup` | 共享访问组为空或格式无效 |
 | `invalidUTF8` | 数据无法解码为 UTF-8 字符串 |
 | `unexpectedData` | Keychain 返回了意外的数据类型 |
+| `migrationVerificationFailed` | 新记录回读与旧值不一致，已保留旧记录 |
 | `keychainError(status:)` | 原始系统 OSStatus，例如缺少钥匙串权限时的 `-34018` |

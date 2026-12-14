@@ -45,7 +45,7 @@
 ./Scripts/publish.sh QSInAppPurchase 1.0.0
 ./Scripts/publish.sh QSAdManager 1.0.0
 ./Scripts/publish.sh QSAesEncrypt 1.0.0
-./Scripts/publish.sh QSSecureStorage 1.0.0
+./Scripts/publish.sh QSSecureStorage 1.0.1
 ./Scripts/publish.sh QSSharedPreferences 1.0.0
 ./Scripts/publish.sh QSIpLocation 1.0.0
 ./Scripts/publish.sh QSAsaAttributionInfo 1.0.1

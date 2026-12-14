@@ -20,7 +20,7 @@ public struct QSSecureStorage: Sendable {
         try await privateStorage.setString(key: key, value: value)
     }
 
-    /// 从私有空间读取 UTF-8 字符串，键不存在时返回 nil。
+    /// 从私有空间读取 UTF-8 字符串。iOS 缺少新值时自动迁移同名 Flutter 旧值。
     public static func getString(key: String) async throws -> String? {
         try await privateStorage.getString(key: key)
     }
@@ -30,22 +30,22 @@ public struct QSSecureStorage: Sendable {
         try await privateStorage.setData(key: key, value: value)
     }
 
-    /// 从私有空间读取数据，键不存在时返回 nil。
+    /// 从私有空间读取数据。iOS 缺少新值时自动迁移同名 Flutter 字符串的 UTF-8 数据。
     public static func getData(key: String) async throws -> Data? {
         try await privateStorage.getData(key: key)
     }
 
-    /// 判断私有空间中是否存在指定键。
+    /// 判断私有空间中是否存在指定键，包含可迁移的 Flutter 旧记录，不触发迁移。
     public static func contains(key: String) async throws -> Bool {
         try await privateStorage.contains(key: key)
     }
 
-    /// 从私有空间删除指定键。键不存在时也视为成功。
+    /// 删除私有键并阻止同名 Flutter 旧数据再次导入。键不存在时也视为成功。
     public static func delete(key: String) async throws {
         try await privateStorage.delete(key: key)
     }
 
-    /// 仅清空当前应用的 QSSecureStorage 私有空间。
+    /// 清空私有空间并阻止剩余 Flutter 旧数据再次导入，不清空旧版 Service。
     public static func deleteAll() async throws {
         try await privateStorage.deleteAll()
     }

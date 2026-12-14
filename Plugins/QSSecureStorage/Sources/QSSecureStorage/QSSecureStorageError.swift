@@ -9,6 +9,7 @@ public enum QSSecureStorageError: LocalizedError, Equatable, Sendable {
     case invalidAccessGroup
     case invalidUTF8
     case unexpectedData
+    case migrationVerificationFailed
     case keychainError(status: Int32)
 
     /// Properties
@@ -29,6 +30,8 @@ public enum QSSecureStorageError: LocalizedError, Equatable, Sendable {
             return "数据无法解码为 UTF-8 字符串。"
         case .unexpectedData:
             return "钥匙串返回的数据类型异常。"
+        case .migrationVerificationFailed:
+            return "迁移后的数据校验失败，已保留旧记录。"
         case .keychainError(let status):
             return "钥匙串操作失败，系统错误码为 \(status)。"
         }
