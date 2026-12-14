@@ -13,7 +13,7 @@
 | [QSIpLocation](Plugins/QSIpLocation/README.md) | iOS 15、watchOS 8、macOS 12、tvOS 15、visionOS 1 及以上 | Foundation、Darwin | `https://github.com/FallPine-iOS/QSIpLocation-SPM.git`（首次发布前请本地接入） |
 | [QSAsaAttributionInfo](Plugins/QSAsaAttributionInfo/README.md) | iOS 15 及以上 | Foundation、AdServices | `https://github.com/FallPine-iOS/QSAsaAttributionInfo-SPM.git`（首次发布前请本地接入） |
 | [QSLog](Plugins/QSLog/README.md) | iOS 15、watchOS 8、macOS 12、tvOS 15、visionOS 1 及以上 | Foundation | `https://github.com/FallPine-iOS/QSLog-SPM.git`（首次发布前请本地接入） |
-| [QSDeviceInfo](Plugins/QSDeviceInfo/README.md) | iOS 15 及以上 | Foundation、UIKit、Darwin、Security、CryptoKit | `https://github.com/FallPine-iOS/QSDeviceInfo-SPM.git`（首次发布前请本地接入） |
+| [QSDeviceInfo](Plugins/QSDeviceInfo/README.md) | iOS 15、watchOS 8、macOS 12、tvOS 15、visionOS 1 及以上 | Foundation、Security、CryptoKit 及各平台系统框架 | `https://github.com/FallPine-iOS/QSDeviceInfo-SPM.git`（五平台支持从 1.0.1 开始） |
 | [QSAttributionReport](Plugins/QSAttributionReport/README.md) | iOS 15 及以上 | QSAsaAttributionInfo、QSDeviceInfo、QSIpLocation、QSJSONParser、QSAesEncrypt、QSNetRequest、QSLog | `https://github.com/FallPine-iOS/QSAttributionReport-SPM.git`（首次发布前请本地接入） |
 
 ## 安装与开发
@@ -39,7 +39,7 @@
 ./Scripts/publish.sh QSIpLocation 1.0.0
 ./Scripts/publish.sh QSAsaAttributionInfo 1.0.0
 ./Scripts/publish.sh QSLog 1.0.0
-./Scripts/publish.sh QSDeviceInfo 1.0.0
+./Scripts/publish.sh QSDeviceInfo 1.0.1
 ./Scripts/publish.sh QSAttributionReport 1.0.0
 ```
 

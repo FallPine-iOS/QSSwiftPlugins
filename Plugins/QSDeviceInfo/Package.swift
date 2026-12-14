@@ -4,7 +4,7 @@ import PackageDescription
 
 let package = Package(
     name: "QSDeviceInfo",
-    platforms: [.iOS(.v15)],
+    platforms: [.iOS(.v15), .watchOS(.v8), .macOS(.v12), .tvOS(.v15), .visionOS(.v1)],
     products: [
         .library(name: "QSDeviceInfo", targets: ["QSDeviceInfo"])
     ],
