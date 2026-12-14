@@ -10,6 +10,7 @@
 | [QSInAppPurchase](Plugins/QSInAppPurchase/README.md) | iOS 17、watchOS 10 及以上 | Foundation、StoreKit、UIKit（仅 iOS） | `https://github.com/FallPine-iOS/QSInAppPurchase-SPM.git` |
 | [QSAdManager](Plugins/QSAdManager/README.md) | iOS 15 及以上 | UIKit、Google Mobile Ads、UMP | `https://github.com/FallPine-iOS/QSAdManager-SPM.git` |
 | [QSAesEncrypt](Plugins/QSAesEncrypt/README.md) | iOS 15、watchOS 8、macOS 12、tvOS 15、visionOS 1 及以上 | CommonCrypto、Foundation | `https://github.com/FallPine-iOS/QSAesEncrypt-SPM.git` |
+| [QSSecureStorage](Plugins/QSSecureStorage/README.md) | iOS 15、watchOS 8、macOS 12、tvOS 15、visionOS 1 及以上 | Foundation、Security | `https://github.com/FallPine-iOS/QSSecureStorage-SPM.git` |
 | [QSIpLocation](Plugins/QSIpLocation/README.md) | iOS 15、watchOS 8、macOS 12、tvOS 15、visionOS 1 及以上 | Foundation、Darwin | `https://github.com/FallPine-iOS/QSIpLocation-SPM.git`（首次发布前请本地接入） |
 | [QSAsaAttributionInfo](Plugins/QSAsaAttributionInfo/README.md) | iOS 15 及以上 | Foundation、AdServices | `https://github.com/FallPine-iOS/QSAsaAttributionInfo-SPM.git`（首次发布前请本地接入） |
 | [QSLog](Plugins/QSLog/README.md) | iOS 15、watchOS 8、macOS 12、tvOS 15、visionOS 1 及以上 | Foundation | `https://github.com/FallPine-iOS/QSLog-SPM.git`（首次发布前请本地接入） |
@@ -37,6 +38,7 @@
 ./Scripts/publish.sh QSInAppPurchase 1.0.0
 ./Scripts/publish.sh QSAdManager 1.0.0
 ./Scripts/publish.sh QSAesEncrypt 1.0.0
+./Scripts/publish.sh QSSecureStorage 1.0.0
 ./Scripts/publish.sh QSIpLocation 1.0.0
 ./Scripts/publish.sh QSAsaAttributionInfo 1.0.0
 ./Scripts/publish.sh QSLog 1.0.0
