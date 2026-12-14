@@ -21,15 +21,21 @@ actor AttributionReportManager {
         self.config = config
     }
 
-    func start(userId: String, fcmId: String, locale: String, pushState: Bool) -> AttributionReportRequest? {
+    // 先保留调用时的配置。等待设备标识期间不阻塞后续配置，也不重复启动重试。
+    func beginLookup() -> Bool {
+        guard lookupConfig == nil else { return false }
         guard let config else {
             QSLog.error(message: "请先调用 configure() 配置归因上报。", tag: "QSAttributionReport")
-            return nil
+            return false
         }
-        guard !userId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            QSLog.error(message: "userId 不能为空。", tag: "QSAttributionReport")
-            return nil
-        }
+        lookupConfig = config
+        return true
+    }
+
+    func start(userId: String?, fcmId: String, locale: String, pushState: Bool) -> AttributionReportRequest? {
+        guard let config = lookupConfig else { return nil }
+        lookupConfig = nil
+        guard let userId, !userId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         guard !defaults.bool(forKey: storageKey(userId: userId)),
               activeUsers.insert(userId).inserted else { return nil }
         return AttributionReportRequest(
@@ -54,5 +60,6 @@ actor AttributionReportManager {
 
     private let defaults: UserDefaults
     private var config: AttributionReportConfig?
+    private var lookupConfig: AttributionReportConfig?
     private var activeUsers: Set<String> = []
 }

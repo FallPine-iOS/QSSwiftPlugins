@@ -30,11 +30,10 @@ final class QSAttributionReportTests: XCTestCase {
         let manager = makeManager()
         await manager.configure(config: config())
         let accepted = await withTaskGroup(of: String?.self) { group in
-            for index in 0..<100 {
+            for _ in 0..<100 {
                 group.addTask {
-                    await manager.start(
-                        userId: index.isMultiple(of: 2) ? "A" : "B", fcmId: "", locale: "", pushState: false
-                    )?.userId
+                    guard await manager.beginLookup() else { return nil }
+                    return await manager.start(userId: "A", fcmId: "", locale: "", pushState: false)?.userId
                 }
             }
             var users: [String] = []
@@ -43,7 +42,26 @@ final class QSAttributionReportTests: XCTestCase {
             }
             return users.sorted()
         }
-        XCTAssertEqual(accepted, ["A", "B"])
+        XCTAssertEqual(accepted, ["A"])
+    }
+
+    func testLookupRetriesAndKeepsOriginalConfig() async {
+        let manager = makeManager()
+        await manager.configure(config: config())
+        let reserved = await manager.beginLookup()
+        XCTAssertTrue(reserved)
+        await manager.configure(config: config(url: "https://changed.example"))
+        let duplicate = await manager.beginLookup()
+        XCTAssertFalse(duplicate)
+        var attempts = 0
+        let id = await AttributionReportRetry.resolveUserId {
+            attempts += 1
+            return attempts == 1 ? nil : "device"
+        }
+        let request = await manager.start(userId: id, fcmId: "fcm", locale: "en", pushState: false)
+        XCTAssertEqual(request?.userId, "device")
+        XCTAssertEqual(request?.config.apiUrl, "https://example.com")
+        XCTAssertEqual(attempts, 2)
     }
 
     func testReconfigurationAndPerUserPersistence() async {
@@ -51,7 +69,7 @@ final class QSAttributionReportTests: XCTestCase {
         await manager.configure(config: config())
         let first = await start(manager: manager)
         await manager.configure(config: config(url: "https://changed.example"))
-        let duplicate = await manager.start(userId: "A", fcmId: "new", locale: "en", pushState: false)
+        let duplicate = await start(manager: manager)
         let second = await start(manager: manager, userId: "B")
         XCTAssertNil(duplicate)
         XCTAssertEqual(first?.config.apiUrl, "https://example.com")
@@ -167,7 +185,8 @@ final class QSAttributionReportTests: XCTestCase {
     }
 
     private func start(manager: AttributionReportManager, userId: String = "A") async -> AttributionReportRequest? {
-        await manager.start(userId: userId, fcmId: "", locale: "", pushState: true)
+        guard await manager.beginLookup() else { return nil }
+        return await manager.start(userId: userId, fcmId: "", locale: "", pushState: true)
     }
 
     private func decrypt(data: String) throws -> [String: Any] {

@@ -1,16 +1,16 @@
 # QSAttributionReport
 
-在 iOS 应用中获取 Apple Ads（ASA）归因信息，按用户加密上报到宿主指定的业务接口。仅支持 Swift Package Manager，最低 iOS 15。包清单使用 Swift tools 5.9，QSNetRequest 需要 Swift 6.0 或更新的工具链。清单中的 macOS 12 用于运行离线测试，上报入口只在 iOS 编译。
+在 iOS 应用中获取 Apple Ads（ASA）归因信息，按设备用户标识加密上报到宿主指定的业务接口。仅支持 Swift Package Manager，最低 iOS 15。包清单使用 Swift tools 5.9，QSNetRequest 需要 Swift 6.0 或更新的工具链。清单中的 macOS 12 用于运行离线测试，上报入口只在 iOS 编译。
 
 ## 安装
 
-在 Xcode 的 **File → Add Package Dependencies → Add Local** 选择本目录，给应用 Target 添加同名产品。首次发布后可使用 `https://github.com/FallPine-iOS/QSAttributionReport-SPM.git` 安装已发布版本。
+在 Xcode 的 **File → Add Package Dependencies → Add Local** 选择本目录，给应用 Target 添加同名产品。远程接入可使用 `https://github.com/FallPine-iOS/QSAttributionReport-SPM.git` 安装 1.0.1 或更高版本。
 
 SPM 会解析 QSAsaAttributionInfo、QSDeviceInfo、QSIpLocation、QSJSONParser、QSAesEncrypt、QSNetRequest 和 QSLog，业务代码只需导入 QSAttributionReport。
 
 ## 接入
 
-每次启动先配置接口，再在取得业务用户 ID 后上报。示例中的密钥、IV 和请求凭据由宿主按服务端协议提供。
+每次启动先配置接口，再由宿主调用上报。旧版调用方升级时需移除 `reportAttributionInfo` 的 `userId` 参数，保留字段名映射中的 `userId`。示例中的密钥、IV 和请求凭据由宿主按服务端协议提供。
 
 ```swift
 import QSAttributionReport
@@ -41,9 +41,9 @@ func configureAttribution(secretKey: String, iv: String, token: String) {
     )
 }
 
-func reportAttribution(userId: String, fcmId: String, locale: String, pushState: Bool) {
+func reportAttribution(fcmId: String, locale: String, pushState: Bool) {
     QSAttributionReport.reportAttributionInfo(
-        userId: userId, fcmId: fcmId, locale: locale, pushState: pushState
+        fcmId: fcmId, locale: locale, pushState: pushState
     )
 }
 ```
@@ -52,7 +52,7 @@ func reportAttribution(userId: String, fcmId: String, locale: String, pushState:
 
 - `apiUrl` 填写完整接口地址，生产环境建议使用 HTTPS。`aesSecretKey` 的 UTF-8 长度为 16、24 或 32 字节，`aesIv` 为 16 字节。`aesSctToken` 用于请求头 `sct`，不能包含换行。
 - `QSAttributionReportApiParameterNameModel` 的 15 个字符串全部必填、非空且互不重复。示例中的 `devicePlatform` 沿用 Flutter 旧接口字段名。映射只影响加密前的业务键名。
-- `userId` 必须有非空白字符，按原值上报。`fcmId` 和 `locale` 可以传空字符串，`pushState` 使用布尔值。插件不主动请求推送权限。
+- 插件内部使用 `QSDeviceInfo.getUserId()` 获取当前 App 的设备用户标识。暂不可用时依次等待 2、5、10、20、40、60 秒，此后每 60 秒重试，直到获取成功。`fcmId` 和 `locale` 可以传空字符串，`pushState` 使用布尔值。插件不主动请求推送权限。
 - 重新配置只影响新任务。配置校验失败会清空当前配置，避免新用户数据发往旧接口。已有任务继续使用首次调用时的参数、字段名和凭据。
 
 ## 数据和协议
@@ -65,8 +65,8 @@ QSJSONParser 将参数序列化成 UTF-8 JSON，QSAesEncrypt 按 AES-CBC、PKCS#
 
 ## 去重与补报
 
-- 同一用户正在获取归因、上传或重试时，重复调用会被忽略。不同用户可以独立上报。切换账号或退出登录不会取消先前用户的任务。
-- 成功标记保存在当前 App 的 UserDefaults 中，键名使用用户 ID 的 SHA-256 摘要。更换接口、更新配置或重启 App 后仍按用户去重。没有公开的查询和重置接口。Flutter 旧版的全局成功标记无法区分用户，因此不读取它。
+- 正在等待设备标识时只保留首次提交。获取标识后，按标识对归因、上传和重试任务去重。切换登录账号不会改变同一 App 的设备标识。
+- 成功标记保存在当前 App 的 UserDefaults 中，键名使用用户 ID 的 SHA-256 摘要。更换接口、更新配置或重启 App 后仍按设备用户标识去重。若旧版传入的 ID 与当前设备标识相同，继续沿用成功标记。若两者不同，会为新标识上报一次。没有公开的查询和重置接口。Flutter 旧版的全局成功标记无法区分用户，因此不读取它。
 - 请求异常或服务端失败后，依次等待 2、5、10、20、40、60 秒，此后每 60 秒用同一份密文重试。JSON 编码和 AES 加密失败结束任务，可由业务重新发起。
 - 失败任务仅保留在进程内存中，App 挂起时不保证继续执行。进程结束后不会自动恢复，下一次启动需重新配置并调用上报。若服务端已收到请求但响应丢失，仍可能重复提交，服务端可按用户做幂等处理。
 
@@ -74,7 +74,7 @@ QSJSONParser 将参数序列化成 UTF-8 JSON，QSAesEncrypt 按 AES-CBC、PKCS#
 
 [隐私清单](Sources/QSAttributionReport/PrivacyInfo.xcprivacy) 按自有服务端进行与用户关联的归因分析、无跨公司跟踪的用途声明，并列出 UserDefaults 使用原因。接入方应核对实际服务端用途、数据共享和留存方式。参见 Apple 的[数据使用声明说明](https://developer.apple.com/documentation/bundleresources/describing-data-use-in-privacy-manifests)。
 
-在本目录运行以下命令。测试通过隔离的 UserDefaults 和本机回环 HTTP 服务验证去重、配置更新、字段映射、加密、请求协议与补报。真实 Apple 归因和业务接口联调需要在接入后的 iOS 应用中完成。
+在本目录运行以下命令。测试通过隔离的 UserDefaults 和本机回环 HTTP 服务验证设备标识获取重试、去重、配置更新、字段映射、加密、请求协议与补报。真实 Apple 归因和业务接口联调需要在接入后的 iOS 应用中完成。
 
 ```bash
 swift test

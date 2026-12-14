@@ -1,7 +1,8 @@
 #if os(iOS)
 import Foundation
+import QSDeviceInfo
 
-/// 由宿主主动调用。每个用户成功上报一次。
+/// 由宿主主动调用。每个设备用户标识成功上报一次。
 public enum QSAttributionReport {
     /// Custom Funcs
 
@@ -19,9 +20,9 @@ public enum QSAttributionReport {
         )))
     }
 
-    /// 提交后立即返回。未配置、用户 ID 为空、已成功或正在上报时忽略本次调用。
-    public static func reportAttributionInfo(userId: String, fcmId: String, locale: String, pushState: Bool) {
-        commands.yield(.report(userId: userId, fcmId: fcmId, locale: locale, pushState: pushState))
+    /// 提交后立即返回。插件自动获取设备用户标识，暂时无法获取时持续重试。
+    public static func reportAttributionInfo(fcmId: String, locale: String, pushState: Bool) {
+        commands.yield(.report(fcmId: fcmId, locale: locale, pushState: pushState))
     }
 
     /// Properties
@@ -35,13 +36,17 @@ public enum QSAttributionReport {
                 switch command {
                 case .configure(let config):
                     await manager.configure(config: config)
-                case let .report(userId, fcmId, locale, pushState):
-                    guard let request = await manager.start(
-                        userId: userId, fcmId: fcmId, locale: locale, pushState: pushState
-                    ) else { continue }
+                case let .report(fcmId, locale, pushState):
+                    guard await manager.beginLookup() else { continue }
                     Task {
+                        let userId = await AttributionReportRetry.resolveUserId {
+                            await QSDeviceInfo.getUserId()
+                        }
+                        guard let request = await manager.start(
+                            userId: userId, fcmId: fcmId, locale: locale, pushState: pushState
+                        ) else { return }
                         let success = await request.run()
-                        await manager.finish(userId: userId, success: success)
+                        await manager.finish(userId: request.userId, success: success)
                     }
                 }
             }

@@ -1,4 +1,4 @@
 enum AttributionReportCommand: Sendable {
     case configure(AttributionReportConfig)
-    case report(userId: String, fcmId: String, locale: String, pushState: Bool)
+    case report(fcmId: String, locale: String, pushState: Bool)
 }
