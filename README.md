@@ -11,13 +11,14 @@
 | [QSAdManager](Plugins/QSAdManager/README.md) | iOS 15 及以上 | UIKit、Google Mobile Ads、UMP | `https://github.com/FallPine-iOS/QSAdManager-SPM.git` |
 | [QSAesEncrypt](Plugins/QSAesEncrypt/README.md) | iOS 15、watchOS 8、macOS 12、tvOS 15、visionOS 1 及以上 | CommonCrypto、Foundation | `https://github.com/FallPine-iOS/QSAesEncrypt-SPM.git` |
 | [QSIpLocation](Plugins/QSIpLocation/README.md) | iOS 15、watchOS 8、macOS 12、tvOS 15、visionOS 1 及以上 | Foundation、Darwin | `https://github.com/FallPine-iOS/QSIpLocation-SPM.git`（首次发布前请本地接入） |
+| [QSAsaAttributionInfo](Plugins/QSAsaAttributionInfo/README.md) | iOS 15 及以上 | Foundation、AdServices | `https://github.com/FallPine-iOS/QSAsaAttributionInfo-SPM.git`（首次发布前请本地接入） |
 
 ## 安装与开发
 
 - 本地使用时，在 Xcode 的 **File → Add Package Dependencies → Add Local** 中选择 `Plugins/` 下的插件目录，例如 `Plugins/QSAesEncrypt`。仓库根目录只管理源码和脚本。
 - 远程安装时，使用上表中对应的独立仓库地址，选择已经发布的版本并添加同名产品。Swift 中按插件名称导入，例如 `import QSAesEncrypt`。
 - 各插件的清单版本为 Swift tools 5.9。QSNetRequest 需要 Swift 6.0 或更新的工具链。构建广告插件时还要满足所选 Google SDK 的 Xcode 要求。
-- 在根目录执行 `swift test --package-path Plugins/QSModelConvert` 运行模型转换测试。将目录名替换为 `QSJSONParser`、`QSNetRequest`、`QSInAppPurchase`、`QSAesEncrypt` 或 `QSIpLocation` 可运行对应插件的测试。每个插件目录下的 README 均可独立阅读。
+- 在根目录执行 `swift test --package-path Plugins/QSModelConvert` 运行模型转换测试。将目录名替换为 `QSJSONParser`、`QSNetRequest`、`QSInAppPurchase`、`QSAesEncrypt`、`QSIpLocation` 或 `QSAsaAttributionInfo` 可运行对应插件的测试。每个插件目录下的 README 均可独立阅读。
 
 ## 发布
 
@@ -33,6 +34,7 @@
 ./Scripts/publish.sh QSAdManager 1.0.0
 ./Scripts/publish.sh QSAesEncrypt 1.0.0
 ./Scripts/publish.sh QSIpLocation 1.0.0
+./Scripts/publish.sh QSAsaAttributionInfo 1.0.0
 ```
 
 [发布脚本](Scripts/publish.sh) 仅检查目标插件目录，包括暂存、未暂存及未跟踪的文件。其他插件的修改不影响发布。版本使用三段数字，不带 `v`。若远程已存在该版本，脚本会停止并根据最新版本建议下一个修订号。
