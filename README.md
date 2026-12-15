@@ -20,13 +20,14 @@
 | [QSAttributionReport](Plugins/QSAttributionReport/README.md) | iOS 15、macOS 12、visionOS 1 及以上 | QSAsaAttributionInfo、QSDeviceInfo、QSIpLocation、QSJSONParser、QSAesEncrypt、QSNetRequest、QSLog | `https://github.com/FallPine-iOS/QSAttributionReport-SPM.git`（1.0.2） |
 | [QSSubscriptionReport](Plugins/QSSubscriptionReport/README.md) | iOS 15、macOS 12、visionOS 1、watchOS 9、tvOS 15 及以上 | QSDeviceInfo、QSIpLocation、QSAsaAttributionInfo、QSJSONParser、QSAesEncrypt、QSNetRequest、QSSharedPreferences、QSLog、CryptoKit | `https://github.com/FallPine-iOS/QSSubscriptionReport-SPM.git`（1.0.1） |
 | [QSUserRegister](Plugins/QSUserRegister/README.md) | iOS 15、macOS 12、visionOS 1、watchOS 9、tvOS 15 及以上 | QSDeviceInfo、QSIpLocation、QSAsaAttributionInfo、QSJSONParser、QSAesEncrypt、QSNetRequest、QSSharedPreferences、QSLog、CryptoKit | `https://github.com/FallPine-iOS/QSUserRegister-SPM.git`（1.0.0） |
+| [QSLaunchShowManager](Plugins/QSLaunchShowManager/README.md) | iOS 15、watchOS 8、macOS 12、tvOS 15、visionOS 1 及以上 | Foundation、Darwin | `https://github.com/FallPine-iOS/QSLaunchShowManager-SPM.git`（1.0.0） |
 
 ## 安装与开发
 
 - 本地使用时，在 Xcode 的 **File → Add Package Dependencies → Add Local** 中选择 `Plugins/` 下的插件目录，例如 `Plugins/QSAesEncrypt`。仓库根目录只管理源码和脚本。
 - 远程安装时，使用上表中对应的独立仓库地址，选择已经发布的版本并添加同名产品。Swift 中按插件名称导入，例如 `import QSAesEncrypt`。
 - 各插件的清单版本为 Swift tools 5.9。QSNetRequest、QSAttributionReport、QSSubscriptionReport 和 QSUserRegister 需要 Swift 6.0 或更新的工具链。构建广告插件时还要满足所选 Google SDK 的 Xcode 要求。
-- 在根目录执行 `swift test --package-path Plugins/QSModelConvert` 运行模型转换测试。将目录名替换为 `QSJSONParser`、`QSNetRequest`、`QSInAppPurchase`、`QSAesEncrypt`、`QSSharedPreferences`、`QSIpLocation`、`QSAsaAttributionInfo`、`QSLog`、`QSDeviceInfo`、`QSEventAnalytics`、`QSAttributionReport`、`QSSubscriptionReport` 或 `QSUserRegister` 可运行对应插件的测试。每个插件目录下的 README 均可独立阅读。
+- 在根目录执行 `swift test --package-path Plugins/QSModelConvert` 运行模型转换测试。将目录名替换为 `QSJSONParser`、`QSNetRequest`、`QSInAppPurchase`、`QSAesEncrypt`、`QSSharedPreferences`、`QSIpLocation`、`QSAsaAttributionInfo`、`QSLog`、`QSDeviceInfo`、`QSEventAnalytics`、`QSAttributionReport`、`QSSubscriptionReport`、`QSUserRegister` 或 `QSLaunchShowManager` 可运行对应插件的测试。每个插件目录下的 README 均可独立阅读。
 
 - QSAttributionReport、QSSubscriptionReport 和 QSUserRegister 在主仓库内使用相邻的 QSAsaAttributionInfo 源码。仅 iOS、macOS 和 visionOS 尝试获取 ASA Token。watchOS 和 tvOS 的注册及订阅上报不链接 ASA 模块。
 
@@ -55,6 +56,7 @@
 ./Scripts/publish.sh QSAttributionReport 1.0.2
 ./Scripts/publish.sh QSSubscriptionReport 1.0.1
 ./Scripts/publish.sh QSUserRegister 1.0.0
+./Scripts/publish.sh QSLaunchShowManager 1.0.0
 ```
 
 [发布脚本](Scripts/publish.sh) 仅检查目标插件目录，包括暂存、未暂存及未跟踪的文件。其他插件的修改不影响发布。版本使用三段数字，不带 `v`。若远程已存在该版本，脚本会停止并根据最新版本建议下一个修订号。
