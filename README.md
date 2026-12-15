@@ -12,7 +12,7 @@
 | [QSAesEncrypt](Plugins/QSAesEncrypt/README.md) | iOS 15、watchOS 8、macOS 12、tvOS 15、visionOS 1 及以上 | CommonCrypto、Foundation | `https://github.com/FallPine-iOS/QSAesEncrypt-SPM.git` |
 | [QSSecureStorage](Plugins/QSSecureStorage/README.md) | iOS 15、watchOS 8、macOS 12、tvOS 15、visionOS 1 及以上 | Foundation、Security | `https://github.com/FallPine-iOS/QSSecureStorage-SPM.git` |
 | [QSSharedPreferences](Plugins/QSSharedPreferences/README.md) | iOS 15、watchOS 8、macOS 12、tvOS 15、visionOS 1 及以上 | Foundation | `https://github.com/FallPine-iOS/QSSharedPreferences-SPM.git` |
-| [QSIpLocation](Plugins/QSIpLocation/README.md) | iOS 15、watchOS 8、macOS 12、tvOS 15、visionOS 1 及以上 | Foundation、Darwin | `https://github.com/FallPine-iOS/QSIpLocation-SPM.git`（首次发布前请本地接入） |
+| [QSIpLocation](Plugins/QSIpLocation/README.md) | iOS 15、watchOS 8、macOS 12、tvOS 15、visionOS 1 及以上 | Foundation、Darwin | `https://github.com/FallPine-iOS/QSIpLocation-SPM.git`（1.0.1） |
 | [QSAsaAttributionInfo](Plugins/QSAsaAttributionInfo/README.md) | iOS 15、macOS 12、visionOS 1 及以上 | Foundation、AdServices | `https://github.com/FallPine-iOS/QSAsaAttributionInfo-SPM.git`（1.0.1） |
 | [QSLog](Plugins/QSLog/README.md) | iOS 15、watchOS 8、macOS 12、tvOS 15、visionOS 1 及以上 | Foundation | `https://github.com/FallPine-iOS/QSLog-SPM.git`（首次发布前请本地接入） |
 | [QSDeviceInfo](Plugins/QSDeviceInfo/README.md) | iOS 15、watchOS 8、macOS 12、tvOS 15、visionOS 1 及以上 | Foundation、Security、CryptoKit 及各平台系统框架 | `https://github.com/FallPine-iOS/QSDeviceInfo-SPM.git`（五平台支持从 1.0.1 开始） |
@@ -49,7 +49,7 @@
 ./Scripts/publish.sh QSAesEncrypt 1.0.0
 ./Scripts/publish.sh QSSecureStorage 1.0.1
 ./Scripts/publish.sh QSSharedPreferences 1.0.0
-./Scripts/publish.sh QSIpLocation 1.0.0
+./Scripts/publish.sh QSIpLocation 1.0.1
 ./Scripts/publish.sh QSAsaAttributionInfo 1.0.1
 ./Scripts/publish.sh QSLog 1.0.0
 ./Scripts/publish.sh QSDeviceInfo 1.0.1

@@ -6,7 +6,7 @@
 
 仅支持 Swift Package Manager。使用 Swift tools 5.9 及以上版本，支持 iOS 15、watchOS 8、macOS 12、tvOS 15 和 visionOS 1 及以上系统。
 
-在 Xcode 的 **File → Add Package Dependencies → Add Local** 中选择本目录，给应用 Target 添加同名产品。首次发布后可通过 `https://github.com/FallPine-iOS/QSIpLocation-SPM.git` 选择已发布版本。
+在 Xcode 的 **File → Add Package Dependencies → Add Local** 中选择本目录，给应用 Target 添加同名产品。也可以添加远程仓库 `https://github.com/FallPine-iOS/QSIpLocation-SPM.git`，选择 `1.0.1` 或更高版本。
 
 从 CocoaPods 版迁移时，请先移除旧的同名依赖。将闭包调用改为在异步上下文中使用 `await`。模型已改为只读结构体。
 
@@ -54,7 +54,11 @@ func loadLocation() async {
 | `timezone` | `String?` | 时区 |
 | `lat`、`lon` | `Double?` | 纬度、经度 |
 
-可通过 `JSONDecoder` 直接解析不同服务的字段别名。IP 依次取 `query`、`ip`、`ipAddress`、`clientIp`。名称和代码缺失时可能使用同一字段。经纬度支持数字及数字字符串。恰有两项的 `loc` 会覆盖单独的经纬度，无法解析的分量为 `nil`。单独构造和解码模型允许缺失 IP。使用 `JSONEncoder` 编码时输出上述 10 个键，空值保留为 `null`。
+可通过 `JSONDecoder` 直接解析不同服务的字段别名。IP 依次取 `query`、`ip`、`ipAddress`、`clientIp`。
+
+从 `1.0.1` 开始，网络响应和已有缓存按同一规则解析国家字段。优先保留服务返回的国家全名。只有有效两位代码时，使用系统英文地区名称补全 `countryName`，例如 `US` 对应 `United States`。`countryCode` 只保留有效的大写两位代码。仅有全名时，代码为 `nil`。读取旧缓存不会重置有效期。
+
+经纬度支持数字及数字字符串。恰有两项的 `loc` 会覆盖单独的经纬度，无法解析的分量为 `nil`。单独构造和解码模型允许缺失 IP。使用 `JSONEncoder` 编码时输出上述 10 个键，空值保留为 `null`。
 
 ## 缓存与测试
 

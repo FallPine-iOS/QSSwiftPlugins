@@ -27,6 +27,22 @@ final class QSIpLocationCacheTests: XCTestCase {
         }
     }
 
+    func testReadNormalizesOldCountryFieldsWithoutExtendingExpiry() {
+        let time: Int64 = 1_800_000_000_000
+        defaults.set(time, forKey: timeKey)
+        defaults.set(#"{"ip":"192.0.2.1","countryName":"US","countryCode":"US"}"#, forKey: modelKey)
+        let now = Date(timeIntervalSince1970: 1_800_000_100)
+        let oldCode = cache.read(now: now)
+        XCTAssertEqual(oldCode?.countryName, "United States")
+        XCTAssertEqual(oldCode?.countryCode, "US")
+        defaults.set(#"{"ip":"192.0.2.1","countryName":"United States","countryCode":"United States"}"#, forKey: modelKey)
+        let oldName = cache.read(now: now)
+        XCTAssertEqual(oldName?.countryName, "United States")
+        XCTAssertNil(oldName?.countryCode)
+        XCTAssertEqual(defaults.object(forKey: timeKey) as? Int64, time)
+        XCTAssertNil(cache.read(now: now.addingTimeInterval(86400)))
+    }
+
     func testMissingInvalidOrPartialCache() {
         defaults.set(#"{"ip":"8.8.8.8"}"#, forKey: modelKey)
         XCTAssertNil(cache.read())

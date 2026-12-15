@@ -15,6 +15,7 @@ final class QSIpLocationModelTests: XCTestCase {
         for fixture in fixtures {
             let model = try XCTUnwrap(QSIpLocationModel.validated(data: Data(fixture.utf8)))
             XCTAssertEqual(model.ip, "8.8.8.8")
+            XCTAssertEqual(model.countryName, "United States")
             XCTAssertEqual(model.countryCode, "US")
             XCTAssertEqual(model.cityName, "City")
             XCTAssertEqual(model.lat, 1)
@@ -29,6 +30,44 @@ final class QSIpLocationModelTests: XCTestCase {
             let restored = try XCTUnwrap(QSIpLocationModel.validated(data: data))
             XCTAssertEqual(restored.ip, model.ip)
             XCTAssertEqual(restored.lon, model.lon)
+        }
+    }
+
+    func testCountryFallbackDistinguishesNameAndCode() throws {
+        let code = try decode(json: #"{"country":" us "}"#)
+        XCTAssertEqual(code.countryName, "United States")
+        XCTAssertEqual(code.countryCode, "US")
+
+        let name = try decode(json: #"{"country":"United States"}"#)
+        XCTAssertEqual(name.countryName, "United States")
+        XCTAssertNil(name.countryCode)
+
+        let both = try decode(json: #"{"country":"United States","countryCode":"us"}"#)
+        XCTAssertEqual(both.countryName, "United States")
+        XCTAssertEqual(both.countryCode, "US")
+
+        let localized = try decode(json: #"{"countryName":"中国","countryCode":"CN"}"#)
+        XCTAssertEqual(localized.countryName, "中国")
+        XCTAssertEqual(localized.countryCode, "CN")
+
+        let explicit = try decode(json: #"{"countryName":"Given name","country":"US"}"#)
+        XCTAssertEqual(explicit.countryName, "Given name")
+        XCTAssertEqual(explicit.countryCode, "US")
+    }
+
+    func testCountryAliasesAndInvalidValues() throws {
+        let shortName = try decode(json: #"{"country_name":"de"}"#)
+        XCTAssertEqual(shortName.countryName, "Germany")
+        XCTAssertEqual(shortName.countryCode, "DE")
+
+        let mixed = try decode(json: #"{"countryCode":"USA","country_code":"jp","country":"Japan"}"#)
+        XCTAssertEqual(mixed.countryName, "Japan")
+        XCTAssertEqual(mixed.countryCode, "JP")
+
+        for json in [#"{"country":"ZZ"}"#, #"{"countryCode":"invalid"}"#, #"{"country":"  "}"#, "{}"] {
+            let model = try decode(json: json)
+            XCTAssertNil(model.countryName)
+            XCTAssertNil(model.countryCode)
         }
     }
 

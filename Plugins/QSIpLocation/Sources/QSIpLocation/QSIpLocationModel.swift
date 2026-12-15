@@ -53,8 +53,16 @@ public struct QSIpLocationModel: Codable, Sendable {
         }
 
         ip = text(keys: [.query, .ip, .ipAddress, .clientIp])
-        countryName = text(keys: [.country_name, .countryName, .country])
-        countryCode = text(keys: [.countryCode, .country_code, .countryCodeAlpha2, .country])
+        // 不同服务的 country 可能是全名或两位代码，旧缓存也可能把同一个值写进两个字段。
+        let names: [CodingKeys] = [.country_name, .countryName, .country]
+        let codes: [CodingKeys] = [.countryCode, .country_code, .countryCodeAlpha2]
+        let nameValues = names.compactMap { text(keys: [$0]) }
+        let codeValues = codes.compactMap { text(keys: [$0]) }
+        let code = (codeValues + nameValues).first(where: Self.isRegionCode)?.uppercased()
+        countryCode = code
+        countryName = nameValues.first {
+            !Self.isTwoLetterCode($0) && $0.contains(where: \.isLetter)
+        } ?? code.flatMap { Locale(identifier: "en_US").localizedString(forRegionCode: $0) }
         regionName = text(keys: [.regionName, .region_name, .region, .subdivision_1_name])
         regionCode = text(keys: [.region_code, .regionCode, .region])
         cityName = text(keys: [.city, .cityName])
@@ -98,6 +106,14 @@ public struct QSIpLocationModel: Codable, Sendable {
         return valid ? model : nil
     }
 
+    private static func isTwoLetterCode(_ value: String) -> Bool {
+        value.utf8.count == 2 && value.allSatisfy { $0.isASCII && $0.isLetter }
+    }
+
+    private static func isRegionCode(_ value: String) -> Bool {
+        isTwoLetterCode(value) && regionCodes.contains(value.uppercased())
+    }
+
     private static func coordinate(text: String) -> Double? {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.lowercased().contains("x"), let number = Double(value), number.isFinite else { return nil }
@@ -105,6 +121,8 @@ public struct QSIpLocationModel: Codable, Sendable {
     }
 
     /// Properties
+
+    private static let regionCodes = Set(CFLocaleCopyISOCountryCodes() as? [String] ?? [])
 
     public let ip: String?
     public let countryName: String?
