@@ -12,6 +12,24 @@ import UIKit
 public enum QSDeviceInfo {
     /// Custom Funcs
 
+    #if os(iOS)
+    /// 在首次 getUserId 之前调用一次。返回 false 表示配置无效或已经开始使用标识。
+    public static func enableFlutterCompatibility(
+        appIdentifierPrefix: String,
+        requireExisting: Bool
+    ) async -> Bool {
+        let bundle = getBundleId()
+        let prefix = appIdentifierPrefix.hasSuffix(".") ? String(appIdentifierPrefix.dropLast()) : appIdentifierPrefix
+        guard !bundle.isEmpty, prefix.range(of: "^[A-Z0-9]{10}$", options: .regularExpression) != nil else {
+            return false
+        }
+        let old = QSDeviceKeychain(service: "flutter_secure_storage_service",
+                                   account: "_deviceIdKey",
+                                   accessGroup: prefix + "." + bundle)
+        return await identifier.enableFlutterCompatibility(storage: old, requireExisting: requireExisting)
+    }
+    #endif
+
     /// 当前 App 的设备标识。Keychain 不可用时返回 nil，后续调用可重试。
     public static func getUserId() async -> String? {
         #if os(macOS)

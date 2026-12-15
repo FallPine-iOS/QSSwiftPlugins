@@ -11,8 +11,16 @@ actor QSDeviceIdentifier {
 
     /// Custom Funcs
 
+    func enableFlutterCompatibility(storage: any QSDeviceStorage, requireExisting: Bool) -> Bool {
+        guard !started, legacy == nil else { return false }
+        legacy = storage
+        requiresLegacy = requireExisting
+        return true
+    }
+
     func getUserId(vendorId: @escaping @MainActor @Sendable () -> String?) async -> String? {
         guard !bundleId.isEmpty else { return nil }
+        started = true
         if let cached { return cached }
         if let pending { return await pending.value }
 
@@ -28,6 +36,14 @@ actor QSDeviceIdentifier {
     }
 
     private func load(vendorId: @MainActor @Sendable () -> String?) async throws -> String? {
+        // 旧端保存原始 IDFV 或 UUID。不要将原值转换为哈希或改写旧记录。
+        if let legacy {
+            if let old = try await legacy.read() {
+                guard UUID(uuidString: old) != nil else { return nil }
+                return old
+            }
+            guard !requiresLegacy else { return nil }
+        }
         if let saved = try await storage.read() { return validated(value: saved) }
 
         let source = await vendorId() ?? UUID().uuidString
@@ -50,6 +66,9 @@ actor QSDeviceIdentifier {
 
     private let bundleId: String
     private let storage: any QSDeviceStorage
+    private var started = false
+    private var legacy: (any QSDeviceStorage)?
+    private var requiresLegacy = false
     private var pending: Task<String?, Never>?
     private var cached: String?
 }

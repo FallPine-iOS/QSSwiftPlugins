@@ -49,12 +49,23 @@ struct QSDeviceKeychain: QSDeviceStorage {
 
     let service: String
 
+    private let account: String
+    private let accessGroup: String?
+
+    init(service: String, account: String = "QSDeviceInfo.userId.v1", accessGroup: String? = nil) {
+        self.service = service
+        self.account = account
+        self.accessGroup = accessGroup
+    }
+
     private var attributes: [CFString: Any] {
-        [
+        var query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,
-            kSecAttrAccount: "QSDeviceInfo.userId.v1",
+            kSecAttrAccount: account,
             kSecAttrSynchronizable: false
         ]
+        if let accessGroup { query[kSecAttrAccessGroup] = accessGroup }
+        return query
     }
 }

@@ -34,7 +34,7 @@ func loadDeviceInfo() async {
 
 | 方法 | 返回类型 | 说明 |
 | --- | --- | --- |
-| `getUserId()` | `async -> String?` | 当前 App 的设备标识，64 位小写十六进制字符串 |
+| `getUserId()` | `async -> String?` | 当前 App 的设备标识，默认 64 位小写十六进制字符串 |
 | `getIDFV()` | `String?` | `@MainActor`，除 macOS 外提供系统原始 IDFV，暂不可用时返回 nil |
 | `isPad()` | `Bool` | `@MainActor`，仅 iOS，按设备的界面类型判断是否为 iPad |
 | `getDeviceModel()` | `String` | 硬件型号，例如 `iPhone16,2`，读取失败返回 `unknown` |
@@ -54,8 +54,21 @@ func loadDeviceInfo() async {
 - 同一设备上的同一 Vendor 可能有多个 App 共用[原始 IDFV](https://developer.apple.com/documentation/uikit/uidevice/identifierforvendor)。`getUserId()` 首次生成时将宿主 Bundle ID、英文冒号和 IDFV 的 `uuidString` 依次拼接，按 UTF-8 编码计算 SHA-256。相同的 IDFV 配合不同 Bundle ID 会生成不同标识。
 - macOS 没有 IDFV。如果运行于 macOS 或其他平台的 IDFV 为 nil，本次用随机 UUID 代替 IDFV 参与计算。写入成功后沿用此结果，即使 IDFV 恢复也不替换。该标识只用于区分 App 中的设备，不能用来验证登录身份。
 - 同一进程的并发请求共享首次读取或生成任务。内存未命中时在后台读取 Keychain，仅当记录不存在时尝试新增。若其他进程已先写入，则重新读取已保存的值。缺少 Bundle ID、记录损坏或读写失败时返回 nil，不覆盖已有记录，不缓存失败结果。
-- Keychain 使用宿主 Bundle ID 作为 service，account 为 `QSDeviceInfo.userId.v1`。不读取或迁移 Flutter 的 `_deviceIdKey`。存储使用 `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`，关闭 iCloud 钥匙串同步，不随备份迁移到其他设备。卸载重装后无法保证标识不变。
+- Keychain 使用宿主 Bundle ID 作为 service，account 为 `QSDeviceInfo.userId.v1`。默认不读取或迁移 Flutter 的 `_deviceIdKey`。存储使用 `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`，关闭 iCloud 钥匙串同步，不随备份迁移到其他设备。卸载重装后无法保证标识不变。
 - 普通应用默认使用自己的私有 Keychain 组。若宿主启用了 Keychain Sharing，请将应用私有组 `$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)` 放在 [Keychain Access Groups](https://developer.apple.com/documentation/security/ksecattraccessgroup) 首位，避免新增记录进入共享组。
+
+## iOS 旧用户兼容（1.0.2）
+
+默认关闭。使用原 FlutterSecureStorage 默认私有组、service `flutter_secure_storage_service`、键 `_deviceIdKey` 存储 IDFV 或 UUID 的应用可启用。把 `$(AppIdentifierPrefix)` 作为字符串写入宿主 Info.plist（下例键名为 AppIdentifierPrefix）。保证签名前缀及原访问组不变。
+
+```swift
+func prepareIdentity(isUpgrade: Bool) async -> Bool {
+    guard let prefix = Bundle.main.object(forInfoDictionaryKey: "AppIdentifierPrefix") as? String else { return false }
+    return await QSDeviceInfo.enableFlutterCompatibility(appIdentifierPrefix: prefix, requireExisting: isUpgrade)
+}
+```
+
+宿主在首次获取 ID、启动统计或注册插件前只调用一次，配置返回 false 时不要继续初始化依赖身份的服务。旧身份优先于新格式记录，只读，原样返回 UUID 字符串，保留大小写。锁屏读失败或内容异常时 getUserId 返回 nil，可稍后重试。requireExisting 为 true 时，旧记录不存在也会返回 nil，不回退或生成新身份。由宿主在升级前判断是否要求旧记录。确认新安装时传 false，缺少旧记录才走默认逻辑。已启用兼容的调用方不可假定结果总是 64 位哈希。
 
 ## 验证
 
