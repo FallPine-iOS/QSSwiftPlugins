@@ -12,7 +12,7 @@
 本地开发时，在 Xcode 的 **File → Add Package Dependencies → Add Local** 中选择包含本文件的目录，向应用目标添加 `QSInAppPurchase` 产品。远程安装时使用 `https://github.com/FallPine-iOS/QSInAppPurchase-SPM.git`，选择已发布的版本。若宿主使用 Package.swift，分别将以下声明放入包依赖和目标依赖中。
 
 ```swift
-.package(url: "https://github.com/FallPine-iOS/QSInAppPurchase-SPM.git", from: "1.0.0")
+.package(url: "https://github.com/FallPine-iOS/QSInAppPurchase-SPM.git", from: "1.0.1")
 .product(name: "QSInAppPurchase", package: "QSInAppPurchase-SPM")
 ```
 
@@ -104,14 +104,20 @@ func buyMonthly(userID: UUID) async throws {
 
 仅在用户主动点击“恢复购买”时调用 `restorePurchases()`。该方法先执行 `AppStore.sync()` 再读取新快照。普通刷新无需同步账号。
 
+从 `1.0.1` 起，用户取消恢复时的账号验证会抛出 `CancellationError`，调用方可直接结束加载，无需提示失败。购买时的系统取消仍返回 `.userCancelled`。
+
 ```swift
 @MainActor
 func restoreMembership() async throws {
-    switch try await QSPurchase.shared.restorePurchases() {
-    case let .restored(entitlements):
-        print("恢复成功", entitlements.count)
-    case .noActiveEntitlements:
-        print("未找到有效会员权益")
+    do {
+        switch try await QSPurchase.shared.restorePurchases() {
+        case let .restored(entitlements):
+            print("恢复成功", entitlements.count)
+        case .noActiveEntitlements:
+            print("未找到有效会员权益")
+        }
+    } catch is CancellationError {
+        return
     }
 }
 ```

@@ -80,7 +80,7 @@ public final class QSPurchase {
         try await purchase(productID: product.id, supplied: product, options: options)
     }
 
-    /// 仅响应用户主动恢复的操作。必须等待同步后新一轮扫描完成。
+    /// 仅响应用户主动恢复的操作。取消账号验证时抛出 CancellationError，不触发后续扫描。
     public func restorePurchases() async throws -> QSRestoreResult {
         _ = try requireConfiguration()
         guard !isRestoring else { throw QSPurchaseError.restoreInProgress }
@@ -90,6 +90,7 @@ public final class QSPurchase {
         do {
             try await AppStore.sync()
         } catch {
+            if QSPurchaseError.isCancellation(error) { throw CancellationError() }
             throw QSPurchaseError.storeKitError(error.localizedDescription)
         }
         let snapshot = try await refreshForUser()
@@ -142,6 +143,7 @@ public final class QSPurchase {
         do {
             result = try await product.purchase(options: options)
         } catch {
+            if QSPurchaseError.isCancellation(error) { return .userCancelled }
             throw QSPurchaseError.storeKitError(error.localizedDescription)
         }
         switch result {

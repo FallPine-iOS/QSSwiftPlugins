@@ -31,6 +31,29 @@ public enum QSPurchaseError: LocalizedError, Equatable, Sendable {
     /// StoreKit 底层错误
     case storeKitError(String)
 
+    /// 在转换为本地化错误描述前识别系统弹窗取消，不依赖当前语言。
+    static func isCancellation(_ error: Error) -> Bool {
+        var current = error
+        // 限制底层错误链的深度，避免异常的循环引用。
+        for _ in 0..<8 {
+            switch current {
+            case is CancellationError, StoreKitError.userCancelled, SKError.paymentCancelled,
+                CocoaError.userCancelled, URLError.userCancelledAuthentication:
+                return true
+            case StoreKitError.systemError(let underlying):
+                current = underlying
+            case StoreKitError.networkError(let underlying):
+                current = underlying
+            default:
+                guard let underlying = (current as NSError).userInfo[NSUnderlyingErrorKey] as? Error else {
+                    return false
+                }
+                current = underlying
+            }
+        }
+        return false
+    }
+
     /// Properties
 
     public var errorDescription: String? {

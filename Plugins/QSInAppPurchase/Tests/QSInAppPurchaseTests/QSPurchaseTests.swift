@@ -6,6 +6,27 @@ import StoreKit
 final class QSPurchaseTests: XCTestCase {
     /// Custom Funcs
 
+    func testStoreCancellationIsRecognizedBeforeFormatting() {
+        let cancelled = NSError(domain: SKErrorDomain, code: SKError.Code.paymentCancelled.rawValue)
+        let wrapped = NSError(domain: "Store", code: 1, userInfo: [NSUnderlyingErrorKey: cancelled])
+        for error: Error in [
+            CancellationError(), StoreKitError.userCancelled, cancelled, StoreKitError.systemError(wrapped),
+            CocoaError(.userCancelled), StoreKitError.networkError(URLError(.userCancelledAuthentication)),
+        ] {
+            XCTAssertTrue(QSPurchaseError.isCancellation(error), String(describing: error))
+        }
+    }
+
+    func testStoreFailuresAreNotCancellation() {
+        for error: Error in [
+            StoreKitError.unknown, StoreKitError.networkError(URLError(.notConnectedToInternet)),
+            SKError(.paymentNotAllowed), NSError(domain: "Store", code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "User cancelled"]),
+        ] {
+            XCTAssertFalse(QSPurchaseError.isCancellation(error), String(describing: error))
+        }
+    }
+
     func testDefaultsAndInvalidDurations() {
         let configuration = QSPurchaseConfiguration(
             vipProductIDs: ["vip"], nonRenewableDurations: ["vip": .infinity, "bad": -1, "zero": 0, "invalid": .nan]
