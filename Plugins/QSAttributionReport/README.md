@@ -1,16 +1,18 @@
 # QSAttributionReport
 
-在 iOS、macOS 和 visionOS 应用中获取 Apple Ads（ASA）归因信息，按设备用户标识加密上报到宿主指定的业务接口。仅支持 Swift Package Manager，支持iOS 15、macOS 12、visionOS 1 及以上版本。包清单使用 Swift tools 5.9，QSNetRequest 需要 Swift 6.0 或更新的工具链。
+在 iOS、macOS 和 visionOS 应用中获取 Apple Ads（ASA）归因 Token，连同其他 13 个业务字段加密上报到宿主指定的业务接口。仅支持 Swift Package Manager，支持 iOS 15、macOS 12、visionOS 1 及以上版本。包清单使用 Swift tools 5.9，QSNetRequest 需要 Swift 6.0 或更新的工具链。
 
 ## 安装
 
-在 Xcode 的 **File → Add Package Dependencies → Add Local** 选择本目录，给应用 Target 添加同名产品。本地开发使用相邻的 QSAsaAttributionInfo，独立分发需要 QSAsaAttributionInfo 1.0.1 或更高版本。远程接入可使用 `https://github.com/FallPine-iOS/QSAttributionReport-SPM.git` 安装 1.0.2 或更高版本。
+在 Xcode 的 **File → Add Package Dependencies → Add Local** 选择本目录，给应用 Target 添加同名产品。本地开发使用相邻的 QSAsaAttributionInfo，独立分发需要 QSAsaAttributionInfo 1.0.1 或更高版本。远程接入可使用 `https://github.com/FallPine-iOS/QSAttributionReport-SPM.git` 安装 1.0.3 或更高版本。
 
 SPM 会解析 QSAsaAttributionInfo、QSDeviceInfo、QSIpLocation、QSJSONParser、QSAesEncrypt、QSNetRequest 和 QSLog，业务代码只需导入 QSAttributionReport。
 
 ## 接入
 
-每次启动先配置接口，再由宿主调用上报。旧版调用方升级时需移除 `reportAttributionInfo` 的 `userId` 参数，保留字段名映射中的 `userId`。示例中的密钥、IV 和请求凭据由宿主按服务端协议提供。
+每次启动先配置接口，再由宿主调用上报。示例中的密钥、IV 和请求凭据由宿主按服务端协议提供。
+
+从 1.0.2 或更早版本升级时，请从字段名配置中删除 `attribution` 参数，保留 `attributionToken`。如果旧代码调用 `reportAttributionInfo` 时传入了 `userId`，还需移除该调用参数，保留字段名映射中的 `userId`。
 
 ```swift
 import QSAttributionReport
@@ -32,8 +34,7 @@ func configureAttribution(secretKey: String, iv: String, token: String) {
             ipCity: "ipCity",
             ipAddress: "ipAddress",
             pushState: "pushState",
-            attributionToken: "attributionToken",
-            attribution: "attribution"
+            attributionToken: "attributionToken"
         ),
         aesSecretKey: secretKey,
         aesIv: iv,
@@ -51,7 +52,7 @@ func reportAttribution(fcmId: String, locale: String, pushState: Bool) {
 两个方法均立即返回，无需等待或传回调。顺序调用时按提交顺序处理。未配置时调用上报只记录错误，配置成功后需要重新调用上报。日志通过 QSLog 输出，不记录用户 ID、凭据、归因内容或请求体。
 
 - `apiUrl` 填写完整接口地址，生产环境建议使用 HTTPS。`aesSecretKey` 的 UTF-8 长度为 16、24 或 32 字节，`aesIv` 为 16 字节。`aesSctToken` 用于请求头 `sct`，不能包含换行。
-- `QSAttributionReportApiParameterNameModel` 的 15 个字符串全部必填、非空且互不重复。示例中的 `devicePlatform` 沿用 Flutter 旧接口字段名。映射只影响加密前的业务键名。
+- `QSAttributionReportApiParameterNameModel` 的 14 个字符串全部必填、非空且互不重复。示例中的 `devicePlatform` 沿用 Flutter 旧接口字段名。映射只影响加密前的业务键名。
 - 插件内部使用 `QSDeviceInfo.getUserId()` 获取当前 App 的设备用户标识。暂不可用时依次等待 2、5、10、20、40、60 秒，此后每 60 秒重试，直到获取成功。`fcmId` 和 `locale` 可以传空字符串，`pushState` 使用布尔值。插件不主动请求推送权限。
 - 重新配置只影响新任务。配置校验失败会清空当前配置，避免新用户数据发往旧接口。已有任务继续使用首次调用时的参数、字段名和凭据。
 
@@ -59,7 +60,7 @@ func reportAttribution(fcmId: String, locale: String, pushState: Bool) {
 
 QSDeviceInfo 提供 App 版本、设备类型、硬件型号和系统版本。QSIpLocation 根据出口 IP 查询国家、省市、时区和 IP 地址，缺失值使用空字符串。该依赖会访问外部 IP 查询服务，并可缓存结果 24 小时。
 
-QSAsaAttributionInfo 分别获取 Token 和 Apple 原始归因字典。两个接口独立获取 Token，上传的 Token 与实际查询使用的 Token 可能不同。系统明确返回 `platformNotSupported` 时停止本次上报，不记录成功。其他获取错误由该依赖持续重试。包含 `"attribution": false` 的有效字典也会正常上传。
+插件仅调用 `QSAsaAttributionInfo.getAttributionToken()` 获取归因 Token，通过 `attributionToken` 字段上报，供业务服务器查询归因。客户端不查询或上传 Apple 原始归因字典。系统明确返回 `platformNotSupported` 时停止本次上报，不记录成功。其他获取错误由该依赖持续重试。
 
 QSJSONParser 将参数序列化成 UTF-8 JSON，QSAesEncrypt 按 AES-CBC、PKCS#7 和标准 Base64 编码。QSNetRequest 发送 JSON POST 请求，正文为 `{"data":"<密文>"}`，请求头包含 `sct`。仅 HTTP 成功并且响应 JSON 对象中的 `code` 为数字 0 时记录成功。字符串 `"0"` 和布尔值 `false` 均按失败处理。
 

@@ -90,7 +90,7 @@ final class QSAttributionReportTests: XCTestCase {
         XCTAssertNotNil(pending)
     }
 
-    func testUnavailableAttributionDoesNotMarkSuccess() async {
+    func testFailedReportDoesNotMarkSuccess() async {
         let manager = makeManager()
         await manager.configure(config: config())
         let first = await start(manager: manager)
@@ -107,7 +107,7 @@ final class QSAttributionReportTests: XCTestCase {
     func testInvalidConfigurationDoesNotReusePreviousEndpoint() async {
         let manager = makeManager()
         await manager.configure(config: config())
-        for invalid in [config(url: "bad"), config(id: "push"), config(id: " "), config(key: "短")] {
+        for invalid in [config(url: "bad"), config(id: "push"), config(id: "token"), config(id: " "), config(key: "短")] {
             await manager.configure(config: invalid)
             let request = await start(manager: manager)
             XCTAssertNil(request)
@@ -117,7 +117,7 @@ final class QSAttributionReportTests: XCTestCase {
         XCTAssertNotNil(valid)
     }
 
-    func testEncryptedMappingAndAppleTypes() throws {
+    func testEncryptedPayloadContainsTokenAndThirteenOtherFields() throws {
         let request = AttributionReportRequest(
             config: config(), userId: "用户", fcmId: "fcm", locale: "zh_CN", pushState: true
         )
@@ -125,35 +125,42 @@ final class QSAttributionReportTests: XCTestCase {
             ip: "192.0.2.1", countryName: "CN", regionName: "广东", cityName: "深圳", timezone: "Asia/Shanghai"
         )
         let encrypted = try request.encryptedContent(
-            token: "token", attribution: ["attribution": false, "items": [1, 2]], location: location,
+            token: "asa-token", location: location,
             appVersion: "1.0", deviceType: "ios", deviceModel: "iPhone16,2", deviceOSVersion: "iOS 18.0"
         )
         let json = try decrypt(data: encrypted)
         let expected: [String: Any] = [
             "uid": "用户", "fcm": "fcm", "app": "1.0", "type": "ios", "platform": "iPhone16,2",
             "os": "iOS 18.0", "tz": "Asia/Shanghai", "lang": "zh_CN", "country": "CN", "state": "广东",
-            "city": "深圳", "ip": "192.0.2.1", "push": true, "token": "token",
-            "asa": ["attribution": false, "items": [1, 2]] as [String: Any]
+            "city": "深圳", "ip": "192.0.2.1", "push": true, "token": "asa-token"
         ]
+        XCTAssertEqual(json.count, 14)
         XCTAssertEqual(json as NSDictionary, expected as NSDictionary)
         let push = try XCTUnwrap(json["push"] as? NSNumber)
         XCTAssertEqual(CFGetTypeID(push), CFBooleanGetTypeID())
     }
 
-    func testMissingLocationAndLocalErrors() throws {
+    func testMissingLocationKeepsTokenAndEmptyFields() throws {
         let request = AttributionReportRequest(
             config: config(), userId: "A", fcmId: "", locale: "", pushState: false
         )
         let data = try request.encryptedContent(
-            token: "", attribution: ["attribution": false], location: nil, appVersion: "1",
+            token: "asa-token", location: nil, appVersion: "1",
             deviceType: "ios", deviceModel: "model", deviceOSVersion: "version"
         )
         let json = try decrypt(data: data)
-        for key in ["fcm", "lang", "country", "state", "city", "ip", "tz", "token"] {
+        XCTAssertEqual(json["token"] as? String, "asa-token")
+        for key in ["fcm", "lang", "country", "state", "city", "ip", "tz"] {
             XCTAssertEqual(json[key] as? String, "")
         }
+    }
+
+    func testInvalidKeyFailsEncryption() throws {
+        let request = AttributionReportRequest(
+            config: config(key: "短"), userId: "A", fcmId: "", locale: "", pushState: false
+        )
         XCTAssertThrowsError(try request.encryptedContent(
-            token: "", attribution: ["invalid": Double.nan], location: nil, appVersion: "1",
+            token: "asa-token", location: nil, appVersion: "1",
             deviceType: "ios", deviceModel: "model", deviceOSVersion: "version"
         ))
     }
@@ -217,7 +224,7 @@ final class QSAttributionReportTests: XCTestCase {
             names: .init(
                 userId: id, fcmId: "fcm", appVersion: "app", deviceType: "type", deviceModel: "platform",
                 deviceOSVersion: "os", timezone: "tz", locale: "lang", ipCountry: "country", ipState: "state",
-                ipCity: "city", ipAddress: "ip", pushState: "push", attributionToken: "token", attribution: "asa"
+                ipCity: "city", ipAddress: "ip", pushState: "push", attributionToken: "token"
             ),
             aesSecretKey: key, aesIv: "abcdefghijklmnop", aesSctToken: "sct-value"
         )

@@ -24,14 +24,11 @@ struct AttributionReportRequest: Sendable {
     }
 
     private func prepare() async throws -> String? {
-        // 两个 ASA 接口各自处理获取失败时的重试，归因字典中的 false 也要上报。
-        guard let token = await QSAsaAttributionInfo.getAttributionToken(), !Task.isCancelled,
-              let attribution = await QSAsaAttributionInfo.getAttributionInfo(),
-              !attribution.isEmpty else { return nil }
+        guard let token = await QSAsaAttributionInfo.getAttributionToken(), !Task.isCancelled else { return nil }
         let location = await QSIpLocation.getIpLocation()
         let version = await QSDeviceInfo.getDeviceOSVersion()
         return try encryptedContent(
-            token: token, attribution: attribution, location: location,
+            token: token, location: location,
             appVersion: QSDeviceInfo.getAppVersion(), deviceType: QSDeviceInfo.getDeviceType(),
             deviceModel: QSDeviceInfo.getDeviceModel(), deviceOSVersion: version
         )
@@ -39,7 +36,7 @@ struct AttributionReportRequest: Sendable {
     #endif
 
     func encryptedContent(
-        token: String, attribution: [String: Any], location: QSIpLocationModel?,
+        token: String, location: QSIpLocationModel?,
         appVersion: String, deviceType: String, deviceModel: String, deviceOSVersion: String
     ) throws -> String {
         let names = config.names
@@ -57,8 +54,7 @@ struct AttributionReportRequest: Sendable {
             names.ipCity: location?.cityName ?? "",
             names.ipAddress: location?.ip ?? "",
             names.pushState: pushState,
-            names.attributionToken: token,
-            names.attribution: attribution
+            names.attributionToken: token
         ]
         return try QSAesEncrypt.encrypt(
             secretKey: config.aesSecretKey, iv: config.aesIv,

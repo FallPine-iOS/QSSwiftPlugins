@@ -1,6 +1,6 @@
 import Foundation
 
-/// 对应加密前 JSON 的 15 个业务键名，Apple 归因字典内部的键保持原样。
+/// 对应加密前 JSON 的 14 个业务键名。
 public struct QSAttributionReportApiParameterNameModel: Sendable {
     /// System Funcs
 
@@ -8,7 +8,7 @@ public struct QSAttributionReportApiParameterNameModel: Sendable {
         userId: String, fcmId: String, appVersion: String, deviceType: String,
         deviceModel: String, deviceOSVersion: String, timezone: String, locale: String,
         ipCountry: String, ipState: String, ipCity: String, ipAddress: String,
-        pushState: String, attributionToken: String, attribution: String
+        pushState: String, attributionToken: String
     ) {
         self.userId = userId
         self.fcmId = fcmId
@@ -24,7 +24,6 @@ public struct QSAttributionReportApiParameterNameModel: Sendable {
         self.ipAddress = ipAddress
         self.pushState = pushState
         self.attributionToken = attributionToken
-        self.attribution = attribution
     }
 
     /// Properties
@@ -43,12 +42,11 @@ public struct QSAttributionReportApiParameterNameModel: Sendable {
     public let ipAddress: String
     public let pushState: String
     public let attributionToken: String
-    public let attribution: String
 
     var isValid: Bool {
         let keys = [
             userId, fcmId, appVersion, deviceType, deviceModel, deviceOSVersion, timezone,
-            locale, ipCountry, ipState, ipCity, ipAddress, pushState, attributionToken, attribution
+            locale, ipCountry, ipState, ipCity, ipAddress, pushState, attributionToken
         ]
         return Set(keys).count == keys.count &&
             keys.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
