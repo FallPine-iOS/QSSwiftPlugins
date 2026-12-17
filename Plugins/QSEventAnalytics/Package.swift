@@ -9,7 +9,7 @@ let localDevice = directory.deletingLastPathComponent().lastPathComponent == "Pl
     && FileManager.default.fileExists(atPath: directory.appendingPathComponent("../QSDeviceInfo/Package.swift").path)
 let devicePackage: Package.Dependency = localDevice
     ? .package(path: "../QSDeviceInfo")
-    : .package(url: "https://github.com/FallPine-iOS/QSDeviceInfo-SPM.git", from: "1.0.1")
+    : .package(url: "https://github.com/FallPine-iOS/QSDeviceInfo-SPM.git", from: "1.0.3")
 
 let package = Package(
     name: "QSEventAnalytics",

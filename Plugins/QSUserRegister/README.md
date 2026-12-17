@@ -4,7 +4,7 @@
 
 ## 接入
 
-在 Xcode 中通过 **File → Add Package Dependencies → Add Local** 选择本目录，添加同名产品。主仓库内自动使用相邻的 QSAsaAttributionInfo。独立分发依赖 QSAsaAttributionInfo 1.0.1 或更高版本。远程接入可通过 `https://github.com/FallPine-iOS/QSUserRegister-SPM.git` 安装 1.0.0 或更高版本。
+在 Xcode 中通过 **File → Add Package Dependencies → Add Local** 选择本目录，添加同名产品。主仓库内自动使用相邻的 QSAsaAttributionInfo。独立分发依赖 QSAsaAttributionInfo 1.0.1 或更高版本。远程接入可通过 `https://github.com/FallPine-iOS/QSUserRegister-SPM.git` 安装 1.0.1 或更高版本。
 
 每次启动先配置，再由宿主传入推送 ID、语言和推送开关。两个方法按提交顺序异步处理，调用后立即返回。宿主无需传入用户 ID、存储键或 ASA Token。
 
@@ -47,7 +47,7 @@ func registerDevice(fcmId: String, locale: String, pushState: Bool) {
 
 ## 上报数据和协议
 
-QSDeviceInfo 提供设备用户标识、应用版本、平台、型号和系统版本。QSIpLocation 通过外部服务查询出口 IP、国家、省州、城市和时区，缓存可用时优先读取。最多等待 10 秒，缺失字段使用空字符串。超时后共享查询可能继续，迟到结果不影响本次注册。
+QSDeviceInfo 1.0.3 及以上兼容版本提供设备标识、应用版本、平台、型号和系统版本。若原标识从 64 位哈希变为 UUID，插件会按新标识重新注册一次。QSIpLocation 通过外部服务查询出口 IP、国家、省州、城市和时区，缓存可用时优先读取。最多等待 10 秒，缺失字段使用空字符串。超时后共享查询可能继续，迟到结果不影响本次注册。
 
 iOS、macOS 和 visionOS 并行尝试获取 Apple Ads Token，最多等待 5 秒。超时、未获取到 Token、系统不支持时均省略该字段。watchOS 和 tvOS 直接跳过。成功注册后不会补发 Token 或完整归因字典。
 

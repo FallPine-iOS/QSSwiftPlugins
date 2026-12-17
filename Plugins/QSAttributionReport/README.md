@@ -4,7 +4,7 @@
 
 ## 安装
 
-在 Xcode 的 **File → Add Package Dependencies → Add Local** 选择本目录，给应用 Target 添加同名产品。本地开发使用相邻的 QSAsaAttributionInfo，独立分发需要 QSAsaAttributionInfo 1.0.1 或更高版本。远程接入可使用 `https://github.com/FallPine-iOS/QSAttributionReport-SPM.git` 安装 1.0.3 或更高版本。
+在 Xcode 的 **File → Add Package Dependencies → Add Local** 选择本目录，给应用 Target 添加同名产品。本地开发使用相邻的 QSAsaAttributionInfo，独立分发需要 QSAsaAttributionInfo 1.0.1 或更高版本。远程接入可使用 `https://github.com/FallPine-iOS/QSAttributionReport-SPM.git` 安装 1.0.4 或更高版本。
 
 SPM 会解析 QSAsaAttributionInfo、QSDeviceInfo、QSIpLocation、QSJSONParser、QSAesEncrypt、QSNetRequest 和 QSLog，业务代码只需导入 QSAttributionReport。
 
@@ -53,7 +53,7 @@ func reportAttribution(fcmId: String, locale: String, pushState: Bool) {
 
 - `apiUrl` 填写完整接口地址，生产环境建议使用 HTTPS。`aesSecretKey` 的 UTF-8 长度为 16、24 或 32 字节，`aesIv` 为 16 字节。`aesSctToken` 用于请求头 `sct`，不能包含换行。
 - `QSAttributionReportApiParameterNameModel` 的 14 个字符串全部必填、非空且互不重复。示例中的 `devicePlatform` 沿用 Flutter 旧接口字段名。映射只影响加密前的业务键名。
-- 插件内部使用 `QSDeviceInfo.getUserId()` 获取当前 App 的设备用户标识。暂不可用时依次等待 2、5、10、20、40、60 秒，此后每 60 秒重试，直到获取成功。`fcmId` 和 `locale` 可以传空字符串，`pushState` 使用布尔值。插件不主动请求推送权限。
+- 插件通过 QSDeviceInfo 1.0.3 及以上兼容版本的 `getUserId()` 获取设备标识。若原标识从 64 位哈希变为 UUID，插件会按新标识重新上报一次。暂不可用时依次等待 2、5、10、20、40、60 秒，此后每 60 秒重试，直到获取成功。`fcmId` 和 `locale` 可以传空字符串，`pushState` 使用布尔值。插件不主动请求推送权限。
 - 重新配置只影响新任务。配置校验失败会清空当前配置，避免新用户数据发往旧接口。已有任务继续使用首次调用时的参数、字段名和凭据。
 
 ## 数据和协议

@@ -23,8 +23,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/FallPine-iOS/QSDeviceInfo-SPM.git",
       "state" : {
-        "revision" : "4e06b7420ae3e8c5adb105eb129a749d0513600d",
-        "version" : "1.0.1"
+        "revision" : "85a6e03b87ab94e1b324b613e43473a8e7fed3b8",
+        "version" : "1.0.3"
       }
     },
     {
