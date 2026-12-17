@@ -4,7 +4,7 @@
 
 ## 安装
 
-在 Xcode 的 **File → Add Package Dependencies → Add Local** 中选择本目录，给应用 Target 添加 `QSDeviceInfo` 产品。五平台版本可通过 `https://github.com/FallPine-iOS/QSDeviceInfo-SPM.git` 安装，选择 1.0.1 或更高版本。
+在 Xcode 的 **File → Add Package Dependencies → Add Local** 中选择本目录，给应用 Target 添加 `QSDeviceInfo` 产品。远程安装地址为 `https://github.com/FallPine-iOS/QSDeviceInfo-SPM.git`。从 1.0.1 起支持五个平台，从 1.0.3 起 `getUserId()` 统一返回 UUID 格式。
 
 ## 调用示例
 
@@ -34,7 +34,7 @@ func loadDeviceInfo() async {
 
 | 方法 | 返回类型 | 说明 |
 | --- | --- | --- |
-| `getUserId()` | `async -> String?` | 当前 App 的设备标识，默认 64 位小写十六进制字符串 |
+| `getUserId()` | `async -> String?` | 当前 App 的设备标识，成功时返回 36 个字符的 UUID 字符串 |
 | `getIDFV()` | `String?` | `@MainActor`，除 macOS 外提供系统原始 IDFV，暂不可用时返回 nil |
 | `isPad()` | `Bool` | `@MainActor`，仅 iOS，按设备的界面类型判断是否为 iPad |
 | `getDeviceModel()` | `String` | 硬件型号，例如 `iPhone16,2`，读取失败返回 `unknown` |
@@ -52,6 +52,9 @@ func loadDeviceInfo() async {
 ## 标识与存储
 
 - 同一设备上的同一 Vendor 可能有多个 App 共用[原始 IDFV](https://developer.apple.com/documentation/uikit/uidevice/identifierforvendor)。`getUserId()` 首次生成时将宿主 Bundle ID、英文冒号和 IDFV 的 `uuidString` 依次拼接，按 UTF-8 编码计算 SHA-256。相同的 IDFV 配合不同 Bundle ID 会生成不同标识。
+- Keychain 仍保存完整的 64 位小写十六进制哈希。新旧记录均取哈希的前 128 位，按 [RFC 9562 附录 B.2](https://www.rfc-editor.org/rfc/rfc9562.html#appendix-B.2) 设置版本和变体位，返回大写 UUIDv8。同一条记录始终得到同一个 UUID，无需改写已保存的哈希。
+- 无登录场景下，同一设备上的同一 App 优先复用已有记录，即使系统 IDFV 发生变化。若记录丢失，只有原先使用 IDFV 生成且 Bundle ID 和 IDFV 均未改变时，才可重新算出相同的 UUID。不同设备产生相同 UUID 的概率极低，无法保证绝对唯一。
+- **升级影响** 如果服务端使用旧哈希匹配用户，切换后可能把同一设备识别为新用户。需要关联历史数据时，可在服务端按上述规则建立旧哈希与 UUID 的映射。
 - macOS 没有 IDFV。如果运行于 macOS 或其他平台的 IDFV 为 nil，本次用随机 UUID 代替 IDFV 参与计算。写入成功后沿用此结果，即使 IDFV 恢复也不替换。该标识只用于区分 App 中的设备，不能用来验证登录身份。
 - 同一进程的并发请求共享首次读取或生成任务。内存未命中时在后台读取 Keychain，仅当记录不存在时尝试新增。若其他进程已先写入，则重新读取已保存的值。缺少 Bundle ID、记录损坏或读写失败时返回 nil，不覆盖已有记录，不缓存失败结果。
 - Keychain 使用宿主 Bundle ID 作为 service，account 为 `QSDeviceInfo.userId.v1`。默认不读取或迁移 Flutter 的 `_deviceIdKey`。存储使用 `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`，关闭 iCloud 钥匙串同步，不随备份迁移到其他设备。卸载重装后无法保证标识不变。
@@ -68,7 +71,7 @@ func prepareIdentity(isUpgrade: Bool) async -> Bool {
 }
 ```
 
-宿主在首次获取 ID、启动统计或注册插件前只调用一次，配置返回 false 时不要继续初始化依赖身份的服务。旧身份优先于新格式记录，只读，原样返回 UUID 字符串，保留大小写。锁屏读失败或内容异常时 getUserId 返回 nil，可稍后重试。requireExisting 为 true 时，旧记录不存在也会返回 nil，不回退或生成新身份。由宿主在升级前判断是否要求旧记录。确认新安装时传 false，缺少旧记录才走默认逻辑。已启用兼容的调用方不可假定结果总是 64 位哈希。
+宿主在首次获取 ID、启动统计或注册插件前只调用一次，配置返回 false 时不要继续初始化依赖身份的服务。旧身份优先于新格式记录，只读，原样返回 UUID 字符串，保留大小写。锁屏读失败或内容异常时 getUserId 返回 nil，可稍后重试。requireExisting 为 true 时，旧记录不存在也会返回 nil，不回退或生成新身份。由宿主在升级前判断是否要求旧记录。确认新安装时传 false，缺少旧记录才走默认逻辑。
 
 ## 验证
 

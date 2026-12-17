@@ -44,22 +44,29 @@ actor QSDeviceIdentifier {
             }
             guard !requiresLegacy else { return nil }
         }
-        if let saved = try await storage.read() { return validated(value: saved) }
+        if let saved = try await storage.read() { return uuid(from: saved) }
 
         let source = await vendorId() ?? UUID().uuidString
         let digest = SHA256.hash(data: Data("\(bundleId):\(source)".utf8))
         let value = digest.map { String(format: "%02x", $0) }.joined()
-        if try await storage.insert(value: value) { return value }
+        if try await storage.insert(value: value) { return uuid(from: value) }
 
         // 首次写入发生竞争时，以 Keychain 中已保存的值为准。
         guard let saved = try await storage.read() else { return nil }
-        return validated(value: saved)
+        return uuid(from: saved)
     }
 
-    private func validated(value: String) -> String? {
-        guard value.utf8.count == 64,
-              value.utf8.allSatisfy({ "0123456789abcdef".utf8.contains($0) }) else { return nil }
-        return value
+    private func uuid(from digest: String) -> String? {
+        guard digest.utf8.count == 64,
+              digest.utf8.allSatisfy({ "0123456789abcdef".utf8.contains($0) }) else { return nil }
+
+        // 保留 Keychain 的完整哈希，用前 128 位按 RFC 9562 附录 B.2 生成 UUIDv8。
+        var hex = Array(digest.prefix(32))
+        for offset in [20, 16, 12, 8] { hex.insert("-", at: offset) }
+        guard var bytes = UUID(uuidString: String(hex))?.uuid else { return nil }
+        bytes.6 = (bytes.6 & 0x0F) | 0x80
+        bytes.8 = (bytes.8 & 0x3F) | 0x80
+        return UUID(uuid: bytes).uuidString
     }
 
     /// Properties

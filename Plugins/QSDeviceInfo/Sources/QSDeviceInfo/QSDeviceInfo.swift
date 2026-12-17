@@ -30,7 +30,7 @@ public enum QSDeviceInfo {
     }
     #endif
 
-    /// 当前 App 的设备标识。Keychain 不可用时返回 nil，后续调用可重试。
+    /// 当前 App 的设备标识，使用 UUID 格式。Keychain 不可用时返回 nil，后续调用可重试。
     public static func getUserId() async -> String? {
         #if os(macOS)
         return await identifier.getUserId { nil }

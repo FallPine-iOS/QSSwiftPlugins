@@ -34,10 +34,10 @@ final class FlutterIdentityTests: XCTestCase {
         }
     }
 
-    func testConfirmedNewInstallUsesNativeIdentifier() async {
+    func testConfirmedNewInstallUsesNativeIdentifier() async throws {
         let sut = QSDeviceIdentifier(bundleId: "test", storage: MemoryDeviceStorage())
         _ = await sut.enableFlutterCompatibility(storage: MemoryDeviceStorage(), requireExisting: false)
         let id = await sut.getUserId { nil }
-        XCTAssertEqual(id?.count, 64)
+        XCTAssertNotNil(UUID(uuidString: try XCTUnwrap(id)))
     }
 }
