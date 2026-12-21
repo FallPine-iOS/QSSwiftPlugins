@@ -16,7 +16,7 @@
 | [QSAsaAttributionInfo](Plugins/QSAsaAttributionInfo/README.md) | iOS 15、macOS 12、visionOS 1 及以上 | Foundation、AdServices | `https://github.com/FallPine-iOS/QSAsaAttributionInfo-SPM.git`（1.0.1） |
 | [QSLog](Plugins/QSLog/README.md) | iOS 15、watchOS 8、macOS 12、tvOS 15、visionOS 1 及以上 | Foundation | `https://github.com/FallPine-iOS/QSLog-SPM.git`（首次发布前请本地接入） |
 | [QSDeviceInfo](Plugins/QSDeviceInfo/README.md) | iOS 15、watchOS 8、macOS 12、tvOS 15、visionOS 1 及以上 | Foundation、Security、CryptoKit 及各平台系统框架 | `https://github.com/FallPine-iOS/QSDeviceInfo-SPM.git`（五平台支持从 1.0.1 开始） |
-| [QSEventAnalytics](Plugins/QSEventAnalytics/README.md) | iOS 15、watchOS 8、macOS 12、tvOS 15、visionOS 1 及以上 | QSDeviceInfo、QSNetRequest、QSIpLocation、QSLog、SQLite3、Network、Firebase（iOS、macOS、tvOS） | `https://github.com/FallPine-iOS/QSEventAnalytics-SPM.git`（1.0.1） |
+| [QSEventAnalytics](Plugins/QSEventAnalytics/README.md) | iOS 15、watchOS 8、macOS 12、tvOS 15、visionOS 1 及以上 | QSDeviceInfo、QSNetRequest、QSIpLocation、QSLog、SQLite3、Network、Firebase（iOS、macOS、tvOS） | `https://github.com/FallPine-iOS/QSEventAnalytics-SPM.git`（1.0.2，升级前请阅读接口迁移说明） |
 | [QSAttributionReport](Plugins/QSAttributionReport/README.md) | iOS 15、macOS 12、visionOS 1 及以上 | QSAsaAttributionInfo、QSDeviceInfo、QSIpLocation、QSJSONParser、QSAesEncrypt、QSNetRequest、QSLog | `https://github.com/FallPine-iOS/QSAttributionReport-SPM.git`（1.0.4） |
 | [QSSubscriptionReport](Plugins/QSSubscriptionReport/README.md) | iOS 15、macOS 12、visionOS 1、watchOS 9、tvOS 15 及以上 | QSDeviceInfo、QSIpLocation、QSAsaAttributionInfo、QSJSONParser、QSAesEncrypt、QSNetRequest、QSSharedPreferences、QSLog、CryptoKit | `https://github.com/FallPine-iOS/QSSubscriptionReport-SPM.git`（1.0.2） |
 | [QSUserRegister](Plugins/QSUserRegister/README.md) | iOS 15、macOS 12、visionOS 1、watchOS 9、tvOS 15 及以上 | QSDeviceInfo、QSIpLocation、QSAsaAttributionInfo、QSJSONParser、QSAesEncrypt、QSNetRequest、QSSharedPreferences、QSLog、CryptoKit | `https://github.com/FallPine-iOS/QSUserRegister-SPM.git`（1.0.1） |
@@ -53,7 +53,7 @@
 ./Scripts/publish.sh QSAsaAttributionInfo 1.0.1
 ./Scripts/publish.sh QSLog 1.0.0
 ./Scripts/publish.sh QSDeviceInfo 1.0.1
-./Scripts/publish.sh QSEventAnalytics 1.0.1
+./Scripts/publish.sh QSEventAnalytics 1.0.2
 ./Scripts/publish.sh QSAttributionReport 1.0.4
 ./Scripts/publish.sh QSSubscriptionReport 1.0.2
 ./Scripts/publish.sh QSUserRegister 1.0.1

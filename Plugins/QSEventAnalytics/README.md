@@ -1,14 +1,16 @@
 # QSEventAnalytics
 
-原生 Swift 事件埋点库，提供一个 SPM 产品和统一的 `addEvent` 入口。API 和 Firebase 可单独启用，也可同时启用。本文对应当前源码。事件类型已变更，更新前请迁移调用方，旧枚举不再提供。
+原生 Swift 事件埋点库，提供一个 SPM 产品和统一的 `addEvent` 入口。API 和 Firebase 可单独启用，也可同时启用。本文对应 1.0.2。事件类型已变更，更新前请迁移调用方，旧枚举不再提供。
 
-## 升级注意事项
+## 从 1.0.1 及更早版本升级到 1.0.2
+
+**1.0.2 包含不兼容的接口变更。** 尚未迁移调用方的项目可先将版本固定在 1.0.1。
 
 初始化已改为 `async throws`，调用方使用 `try await`。数据库版本 2 保留版本 1 的有效缓存并增加清理版本字段。无版本号的旧库只在首次升级时清空。首次遇到旧版清理标记文件时，先将未完成的清理要求迁入 UserDefaults，确认写入后移除旧文件。请同步迁移页面接口并移除事件提交的成功、失败回调，业务流程不要依赖打点结果。
 
 ## 接入
 
-在 Xcode 的 **File → Add Package Dependencies → Add Local** 选择 `Plugins/QSEventAnalytics`，给 App target 添加同名产品。在 QSSwiftPlugins 中会使用相邻的 QSDeviceInfo 源码。远程接入时，在 Xcode 添加 `https://github.com/FallPine-iOS/QSEventAnalytics-SPM.git`，选择包含所需接口的已发布版本。当前包要求 QSDeviceInfo-SPM 1.0.3 及以上兼容版本。用户标识和单次事件标识分别存放，不能互换。
+在 Xcode 的 **File → Add Package Dependencies → Add Local** 选择 `Plugins/QSEventAnalytics`，给 App target 添加同名产品。在 QSSwiftPlugins 中会使用相邻的 QSDeviceInfo 源码。远程接入时，在 Xcode 添加 `https://github.com/FallPine-iOS/QSEventAnalytics-SPM.git`，选择 1.0.2。当前包要求 QSDeviceInfo-SPM 1.0.3 及以上兼容版本。用户标识和单次事件标识分别存放，不能互换。
 
 | 平台 | 清单最低版本 | 支持模式 |
 | --- | --- | --- |
