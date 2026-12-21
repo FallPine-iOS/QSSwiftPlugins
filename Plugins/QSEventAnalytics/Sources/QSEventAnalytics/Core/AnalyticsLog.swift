@@ -1,10 +1,20 @@
 import QSLog
 
 enum AnalyticsLog {
-    static func debug(_ message: String) {
-        #if DEBUG
-        QSLog.debug(message: message, tag: "QSEventAnalytics")
-        #endif
+    static func apiResult(event: QSApiEventModel, error: QSEventAnalyticsError?) {
+        if let error {
+            QSLog.error(
+                message: "接口打点失败 | \(eventDescription(event: event)) | \(error.localizedDescription)",
+                tag: "QSEventAnalytics"
+            )
+        } else {
+            QSLog.info(message: "接口打点成功 | \(eventDescription(event: event))", tag: "QSEventAnalytics")
+        }
+    }
+
+    private static func eventDescription(event: QSApiEventModel) -> String {
+        let name = event.name ?? ""
+        return "\(event.code) | \(event.type?.eventName(name: name) ?? name)"
     }
 
     static func error(_ error: QSEventAnalyticsError) {

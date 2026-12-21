@@ -277,11 +277,13 @@ actor AnalyticsManager {
     }
 
     private func send(record: StoredEvent, token: ChannelVersion, stored: Bool) async -> QSEventAnalyticsError? {
+        let body: Data
+        let api: String
         do {
-            guard let api = record.api, let config = configuration?.api,
+            guard let url = record.api, let config = configuration?.api,
                   record.matches(config: config) else { throw QSEventAnalyticsError.invalidURL }
+            api = url
             guard canSend(token: token) else { return nil }
-            let body: Data
             if let existing = record.body {
                 body = existing
             } else {
@@ -301,9 +303,6 @@ actor AnalyticsManager {
                     try database().update(completed)
                 }
             }
-            guard canSend(token: token) else { return nil }
-            try await ApiEventRequest.upload(api: api, body: body, token: token)
-            return nil
         } catch {
             guard canSend(token: token) else { return nil }
             let reason = error as? QSEventAnalyticsError ?? .encoding
@@ -311,6 +310,18 @@ actor AnalyticsManager {
             else { logFallback(error: reason) }
             return reason
         }
+
+        guard canSend(token: token) else { return nil }
+        let failure: QSEventAnalyticsError?
+        do {
+            try await ApiEventRequest.upload(api: api, body: body, token: token)
+            failure = nil
+        } catch {
+            failure = error as? QSEventAnalyticsError ?? .network
+        }
+        guard canSend(token: token) else { return nil }
+        AnalyticsLog.apiResult(event: record.event, error: failure)
+        return failure
     }
 
     private func finish(record: StoredEvent, failures: Int, error: QSEventAnalyticsError?) throws {
