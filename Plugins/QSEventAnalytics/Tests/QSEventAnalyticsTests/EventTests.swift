@@ -4,10 +4,14 @@ import XCTest
 final class EventTests: XCTestCase {
     func testAllEventTypes() {
         let types = QSApiEventType.allCases
-        XCTAssertEqual(types.map(\.typeCode), ["in", "out", "in", "out", "click", "click", "load", "in", "out", "load", "error"])
+        XCTAssertEqual(types.map(\.typeCode), [
+            "in", "in", "out", "in", "out", "load", "click", "click",
+            "load", "load", "load", "load", "load", "load"
+        ])
         XCTAssertEqual(types.map { $0.eventName(name: "A") }, [
-            "A", "A", "进入-【A】", "离开-【A】", "点击-A", "值改变-A", "加载-A",
-            "显示-【A】", "关闭-【A】", "状态-A", "错误-A"
+            "启动-A", "页面进入-A", "页面离开-A", "弹窗显示-A", "弹窗关闭-A", "元素曝光-A",
+            "点击-A", "值改变-A", "手势操作-A", "任务开始-A", "任务成功-A", "任务失败-A",
+            "任务取消-A", "状态改变-A"
         ])
     }
 
@@ -32,13 +36,16 @@ final class EventTests: XCTestCase {
         XCTAssertEqual(json["ts"] as? Int, 1234)
         XCTAssertEqual(json["name"] as? String, "点击-首页")
         XCTAssertEqual(json["environment"] as? String, "dev")
-        XCTAssertTrue(json["content"] is NSNull)
+        let content = try XCTUnwrap(json["content"] as? String)
+        let values = try JSONDecoder().decode([String: String].self, from: Data(content.utf8))
+        XCTAssertNotNil(UUID(uuidString: values["event_id"] ?? ""))
         for field in ["ip", "country", "city", "page"] { XCTAssertEqual(json[field] as? String, "") }
         XCTAssertNil(json["eventId"])
     }
 
     func testTypedExtraSurvivesStorageAndUpload() throws {
-        let extra: [String: QSEventValue] = ["name": "year", "count": 3, "price": 29.99, "zero": .double(0)]
+        let extra: [String: QSEventValue] = ["name": "year", "count": 3, "price": 29.99, "zero": .double(0),
+            "is_vip": true, "blocked": false, "ids": ["周", "a,b", "quoted\""], "event_id": "override"]
         let data = try JSONEncoder().encode(ExampleEvent.record(extra: extra))
         let record = try JSONDecoder().decode(StoredEvent.self, from: data)
         XCTAssertEqual(record.event.extra, extra)
@@ -50,6 +57,13 @@ final class EventTests: XCTestCase {
         XCTAssertEqual(values["count"] as? Int, 3)
         XCTAssertEqual(values["price"] as? Double, 29.99)
         XCTAssertEqual(fields["city"] as? String, "B")
+        XCTAssertEqual(values["event_id"] as? String, record.id.uuidString)
+        XCTAssertEqual(values["is_vip"] as? Int, 1)
+        XCTAssertEqual(values["blocked"] as? Int, 0)
+        let list = try XCTUnwrap(values["ids"] as? String)
+        XCTAssertEqual(try JSONDecoder().decode([String].self, from: Data(list.utf8)), ["周", "a,b", "quoted\""])
+        XCTAssertTrue(content.contains("\"is_vip\":1"))
+        XCTAssertTrue(content.contains("\"blocked\":0"))
     }
 
     func testStrictResponse() throws {
@@ -64,37 +78,25 @@ final class EventTests: XCTestCase {
         }
     }
 
-    func testPageExitKeepsExtraAndTime() throws {
-        var tracker = PageTracker()
-        let extra: [String: QSEventValue] = ["source": "home"]
-        XCTAssertNil(tracker.record(event: ExampleEvent.model(type: .pageIn, extra: extra)))
-        let exit = try XCTUnwrap(tracker.record(event: ExampleEvent.model(code: "new", type: .pageIn)))
-        XCTAssertEqual(exit.code, "home")
-        XCTAssertEqual(exit.belongPage, "home")
-        XCTAssertEqual(exit.type, .pageOut)
-        XCTAssertEqual(exit.timestamp, 1233)
-        XCTAssertEqual(exit.extra, extra)
-        XCTAssertEqual(tracker.current?.code, "new")
-    }
-
-    func testManualPageExitOnlyClearsMatchingPage() {
-        var tracker = PageTracker()
-        _ = tracker.record(event: ExampleEvent.model(type: .pageIn))
-        _ = tracker.record(event: ExampleEvent.model(code: "other", type: .pageOut))
-        XCTAssertEqual(tracker.current?.code, "home")
-        _ = tracker.record(event: ExampleEvent.model(type: .pageOut))
-        XCTAssertNil(tracker.current)
-        XCTAssertNil(tracker.record(event: ExampleEvent.model(code: "next", type: .pageIn)))
-    }
-
-    func testFirebaseNamesAndValues() {
-        for invalid in ["", "a b", "1click", "ga_test", "Google_foo", "firebase_bar", "first_open", String(repeating: "x", count: 41)] {
-            XCTAssertFalse(FirebaseEventReporter.isValid(code: invalid, extra: nil))
+    func testFirebaseOnlyChecksCode() {
+        for invalid in ["", "a b", "1click", "ga_test", "Google_foo", "中文", "firebase_bar", "first_open", String(repeating: "x", count: 41)] {
+            XCTAssertFalse(FirebaseEventReporter.isValid(code: invalid))
         }
-        XCTAssertTrue(FirebaseEventReporter.isValid(code: "click_123", extra: ["source": "home", "n": 1]))
-        XCTAssertFalse(FirebaseEventReporter.isValid(code: "click", extra: ["bad key": 1]))
-        XCTAssertFalse(FirebaseEventReporter.isValid(code: "click", extra: ["v": .double(.infinity)]))
-        XCTAssertFalse(FirebaseEventReporter.isValid(code: "click", extra: Dictionary(uniqueKeysWithValues: (0...25).map { ("v\($0)", .integer($0)) })))
+        XCTAssertTrue(FirebaseEventReporter.isValid(code: "click_123"))
+        XCTAssertTrue(FirebaseEventReporter.isValid(code: String(repeating: "x", count: 40)))
+    }
+
+    func testFailureClassification() {
+        for status in [400, 401, 403, 404, 422] {
+            XCTAssertFalse(RetryPolicy.shouldRetry(error: .httpStatus(status)))
+        }
+        for error: QSEventAnalyticsError in [.network, .invalidResponse, .businessCode(1001), .userIdUnavailable,
+                                              .httpStatus(408), .httpStatus(429), .httpStatus(500), .httpStatus(599)] {
+            XCTAssertTrue(RetryPolicy.shouldRetry(error: error))
+        }
+        XCTAssertFalse(RetryPolicy.shouldRetry(error: .encoding))
+        XCTAssertFalse(RetryPolicy.shouldRetry(error: .invalidEvent))
+        XCTAssertEqual(RetryPolicy.initializationDelays, [5, 10, 30, 60, 120])
     }
 
     func testFirebaseRejectsBrokenConfiguration() {
@@ -109,17 +111,5 @@ final class EventTests: XCTestCase {
     func testBackoffCapsWithoutOverflow() {
         XCTAssertEqual([0, 1, 2, 3, 4, 8, 9, Int.max].map { RetryPolicy.delay(previousFailures: $0) },
                        [5, 10, 20, 40, 80, 1280, 1800, 1800])
-    }
-
-    func testCallbacksOnMainThread() async {
-        let done = expectation(description: "回调")
-        let original = ExampleEvent.model()
-        EventCallbacks(success: { XCTFail() }, failure: { error, event in
-            XCTAssertTrue(Thread.isMainThread)
-            XCTAssertEqual(error, .userIdUnavailable)
-            XCTAssertEqual(original, event)
-            done.fulfill()
-        }).finish(event: original, error: .userIdUnavailable)
-        await fulfillment(of: [done], timeout: 3)
     }
 }

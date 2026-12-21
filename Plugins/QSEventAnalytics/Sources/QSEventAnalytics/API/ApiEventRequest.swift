@@ -7,12 +7,12 @@ enum ApiEventRequest {
     ) throws -> Data {
         let event = record.event
         guard let name = event.name, let type = event.type else { throw QSEventAnalyticsError.invalidEvent }
-        let keys = record.names
-        var content: Any = NSNull()
-        if let extra = event.extra {
-            let data = try JSONSerialization.data(withJSONObject: extra.mapValues(\.value), options: .sortedKeys)
-            content = String(decoding: data, as: UTF8.self)
-        }
+        guard let keys = record.names else { throw QSEventAnalyticsError.invalidParameterNames }
+        var extra = event.extra ?? [:]
+        extra["event_id"] = .string(record.id.uuidString)
+        let values = try extra.mapValues { try $0.value }
+        let data = try JSONSerialization.data(withJSONObject: values, options: .sortedKeys)
+        let content = String(decoding: data, as: UTF8.self)
         let fields: [String: Any] = [
             keys.sessionId: event.sessionId, keys.uuid: userId, keys.eventCode: event.code,
             keys.eventName: type.eventName(name: name), keys.eventType: type.typeCode,
@@ -23,7 +23,8 @@ enum ApiEventRequest {
         return try JSONSerialization.data(withJSONObject: fields)
     }
 
-    static func upload(api: String, body: Data) async throws {
+    static func upload(api: String, body: Data, token: ChannelVersion) async throws {
+        guard token.isActive, !Task.isCancelled else { throw CancellationError() }
         do {
             let response = try await NetRequest.requestData(
                 url: api, method: .post, encoding: .data(body, contentType: "application/json")
@@ -32,6 +33,8 @@ enum ApiEventRequest {
         } catch let error as QSEventAnalyticsError {
             throw error
         } catch let error as NetRequestError {
+            if case .invalidURL = error { throw QSEventAnalyticsError.invalidURL }
+            if case .invalidParameters = error { throw QSEventAnalyticsError.invalidEvent }
             if let status = error.statusCode, status != 200 { throw QSEventAnalyticsError.httpStatus(status) }
             if case .emptyResponse = error { throw QSEventAnalyticsError.invalidResponse }
             throw QSEventAnalyticsError.network

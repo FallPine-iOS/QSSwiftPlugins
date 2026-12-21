@@ -19,7 +19,10 @@ enum ExampleEvent {
     }
 
     static func record(extra: [String: QSEventValue]? = nil) -> StoredEvent {
-        StoredEvent(id: UUID(), api: "https://example.invalid/events", names: names(), event: model(extra: extra),
+        let id = UUID()
+        var values = extra ?? [:]
+        if values["event_id"] == nil { values["event_id"] = .string(id.uuidString) }
+        return StoredEvent(id: id, api: "https://example.invalid/events", names: names(), event: model(extra: values),
                     systemVersion: "iOS 15", appVersion: "1.0", environment: "dev")
     }
 }

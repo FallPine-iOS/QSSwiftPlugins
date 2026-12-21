@@ -1,6 +1,6 @@
 import Foundation
 
-public struct QSApiConfig: Sendable {
+public struct QSApiConfig: Sendable, Equatable {
     public init(api: String, parameterNameModel: QSApiParameterNameModel, ignoreFailedEventCodes: Set<String> = []) {
         self.api = api
         self.parameterNameModel = parameterNameModel

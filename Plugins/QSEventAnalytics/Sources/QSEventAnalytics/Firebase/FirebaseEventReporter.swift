@@ -10,18 +10,21 @@ enum FirebaseEventReporter {
     static func configure() throws {
         if FirebaseApp.app() != nil { return }
         // 在调用 Firebase 前验证 plist，避免把缺少必需键的配置交给 Objective-C 初始化入口。
-        guard let path = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist"),
-              let data = FileManager.default.contents(atPath: path),
-              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+        guard let url = Bundle.main.url(forResource: "GoogleService-Info", withExtension: "plist") else {
+            throw QSEventAnalyticsError.invalidFirebaseConfiguration
+        }
+        // 文件存在但暂时不可读时可重试，内容错误则等待修正配置。
+        let data = try Data(contentsOf: url)
+        guard let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
               validConfiguration(plist, bundleID: Bundle.main.bundleIdentifier),
-              let options = FirebaseOptions(contentsOfFile: path) else {
+              let options = FirebaseOptions(contentsOfFile: url.path) else {
             throw QSEventAnalyticsError.invalidFirebaseConfiguration
         }
         FirebaseApp.configure(options: options)
     }
 
-    static func send(code: String, extra: [String: QSEventValue]?) {
-        Analytics.logEvent(code, parameters: extra?.mapValues(\.value))
+    static func send(code: String) {
+        Analytics.logEvent(code, parameters: nil)
     }
     #endif
 
@@ -36,20 +39,9 @@ enum FirebaseEventReporter {
             UInt64(sender) != nil && parts[2] == "ios" && !parts[3].isEmpty && parts[3].allSatisfy(\.isHexDigit)
     }
 
-    static func isValid(code: String, extra: [String: QSEventValue]?) -> Bool {
-        guard validName(code), !reserved.contains(code) else { return false }
-        guard let extra else { return true }
-        return extra.count <= 25 && extra.allSatisfy { key, value in
-            guard validName(key), value.isValid else { return false }
-            if case .string(let text) = value { return text.count <= 100 }
-            return true
-        }
-    }
-
-    private static func validName(_ name: String) -> Bool {
-        guard name.first?.isLetter == true, name.count <= 40,
-              !["firebase_", "google_", "ga_"].contains(where: name.lowercased().hasPrefix) else { return false }
-        return name.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" }
+    static func isValid(code: String) -> Bool {
+        QSApiEventModel.validCode(code: code) && !reserved.contains(code) &&
+            !["firebase_", "google_", "ga_"].contains(where: code.hasPrefix)
     }
 
     private static let reserved: Set<String> = [

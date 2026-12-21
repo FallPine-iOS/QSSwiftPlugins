@@ -1,7 +1,7 @@
 import Foundation
 
 /// 全部字段使用业务接口给出的键名。
-public struct QSApiParameterNameModel: Codable, Sendable {
+public struct QSApiParameterNameModel: Codable, Sendable, Equatable {
     public init(
         sessionId: String, uuid: String, eventCode: String, eventName: String,
         eventType: String, eventTime: String, userIp: String, countryCode: String,
