@@ -18,7 +18,7 @@ actor SubscriptionReportManager {
         }
         self.request = request
         var jobs: [Job] = []
-        for id in SubscriptionReportStore.pendingKeys() where !active.contains(id) {
+        for id in request.store.pendingKeys() where !active.contains(id) {
             do {
                 let record = try request.store.load(id: id)
                 active.insert(id)
@@ -35,7 +35,7 @@ actor SubscriptionReportManager {
             QSLog.error(message: "请先配置订阅上报并检查原始交易 ID 和购买时间。", tag: Self.tag)
             return nil
         }
-        let id = SubscriptionReportStore.storageKey(transactionId: input.originTransactionId)
+        let id = request.store.storageKey(transactionId: input.orderID)
         // 不覆盖其他配置留下的同一笔任务。首次保存与占位之间没有挂起点。
         guard !active.contains(id), !SubscriptionReportStore.contains(id: id) else { return nil }
         let record = SubscriptionReportRecord(stage: .preparing(input))
@@ -70,7 +70,7 @@ actor SubscriptionReportManager {
                     QSLog.warning(message: "设备用户标识暂不可用，稍后重试。", tag: Self.tag)
                 case .uploading(let data):
                     if await job.request.post(data: data) {
-                        SubscriptionReportStore.remove(id: job.id)
+                        SubscriptionReportStore.complete(id: job.id)
                         QSLog.info(message: "订阅数据上报成功。", tag: Self.tag)
                         return
                     }

@@ -18,13 +18,22 @@ public enum QSSubscriptionReport {
         )))
     }
 
-    /// 原始购买时间使用 Unix 毫秒。已在处理的原始交易 ID 不重复入队。
+    /// 兼容原调用，按原始交易 ID 去重。
     public static func reportSubscriptionInfo(
         fcmId: String, originTransactionId: String, originalPurchaseDateMs: Int64, locale: String
     ) {
+        reportSubscriptionInfo(fcmId: fcmId, originTransactionId: originTransactionId,
+                               originalPurchaseDateMs: originalPurchaseDateMs, locale: locale, transactionId: nil)
+    }
+
+    /// transactionId 只用于本地逐笔去重，服务端仍接收原始交易 ID 和首次购买时间。
+    public static func reportSubscriptionInfo(
+        fcmId: String, originTransactionId: String, originalPurchaseDateMs: Int64, locale: String,
+        transactionId: String?
+    ) {
         commands.yield(.report(SubscriptionReportInput(
             fcmId: fcmId, originTransactionId: originTransactionId,
-            originalPurchaseDateMs: originalPurchaseDateMs, locale: locale
+            originalPurchaseDateMs: originalPurchaseDateMs, locale: locale, transactionId: transactionId
         )))
     }
 

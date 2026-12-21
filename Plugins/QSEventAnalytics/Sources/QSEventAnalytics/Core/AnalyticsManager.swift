@@ -13,6 +13,27 @@ actor AnalyticsManager {
 
     /// Custom Funcs
 
+    func handle(command: AnalyticsCommand) {
+        switch command {
+        case .configure(let config, let readiness):
+            do {
+                try configure(config: config)
+                readiness?.resume()
+            } catch { readiness?.resume(throwing: error) }
+        case .submit(let record, let targets):
+            submit(record: record, targets: targets)
+        case .reliable(let record, let targets, let key, let completion):
+            do {
+                let result = try submitReliable(record: record, targets: targets, sequenceKey: key)
+                completion.resume(returning: result)
+            } catch { completion.resume(throwing: error) }
+        case .status(let eventID, let completion):
+            do { completion.resume(returning: try status(eventID: eventID)) }
+            catch { completion.resume(throwing: error) }
+        case .stop(let sequence): stop(sequence: sequence)
+        }
+    }
+
     func configure(config: DeliveryConfiguration) throws {
         if configuration?.apiVersion !== config.apiVersion { cancelAPI() }
         if configuration?.api == nil, config.api != nil { checkDestination = true }
@@ -88,6 +109,31 @@ actor AnalyticsManager {
         }
         if targets.contains(.firebase) { deliverFirebase() }
         if targets.contains(.api) { schedule() }
+    }
+
+    /// 可靠事件必须先落库。无法确认结果时由宿主使用同一 ID 重交，禁止降级为直发。
+    private func submitReliable(record: StoredEvent, targets: DeliveryTargets, sequenceKey: String?) throws
+        -> QSReliableEventReceipt.Status {
+        guard let config = configuration, let api = config.api, record.matches(config: api),
+              let eventID = record.reliableID, targets.contains(.api),
+              config.apiVersion.isActive else { throw QSEventAnalyticsError.notInitialized }
+        let eligible = targets.intersection(config.activeTargets).subtracting(journal.blockedTargets)
+        guard eligible == targets else { throw QSEventAnalyticsError.cleanupFailed }
+        let db = try database()
+        guard try db.insert(record, targets: eligible, generation: sequence, sequenceKey: sequenceKey) else {
+            guard let previous = try db.status(api: api.api, eventID: eventID)
+            else { throw QSEventAnalyticsError.database }
+            return previous
+        }
+        if eligible.contains(.firebase) { deliverFirebase() }
+        schedule()
+        return .pending
+    }
+
+    private func status(eventID: String) throws -> QSReliableEventReceipt.Status? {
+        guard let config = configuration, let api = config.api,
+              canSend(token: config.apiVersion) else { throw QSEventAnalyticsError.notInitialized }
+        return try database().status(api: api.api, eventID: eventID)
     }
 
     private func destinations(record: inout StoredEvent) -> DeliveryTargets {
@@ -268,14 +314,26 @@ actor AnalyticsManager {
     }
 
     private func finish(record: StoredEvent, failures: Int, error: QSEventAnalyticsError?) throws {
-        if let error, RetryPolicy.shouldRetry(error: error), record.ignoreFailure != true {
+        let result: QSReliableEventReceipt.Status
+        if let previous = completedAPI[record.id] {
+            result = previous
+        } else if let error, RetryPolicy.shouldRetry(error: error), record.ignoreFailure != true {
             let deadline = Date().timeIntervalSince1970 + RetryPolicy.delay(previousFailures: failures)
             try database().postpone(id: record.id, until: deadline)
+            return
         } else {
-            completedAPI.insert(record.id)
-            try database().complete(id: record.id, target: .api)
-            completedAPI.remove(record.id)
+            result = error == nil ? .confirmed : .rejected
+            completedAPI[record.id] = result
         }
+        if let eventID = record.reliableID {
+            try database().finishReliable(id: record.id, status: result)
+            if result == .confirmed {
+                NotificationCenter.default.post(name: QSEventAnalytics.apiConfirmed, object: eventID)
+            }
+        } else {
+            try database().complete(id: record.id, target: .api)
+        }
+        completedAPI.removeValue(forKey: record.id)
     }
 
     private func database() throws -> EventDatabase {
@@ -344,7 +402,7 @@ actor AnalyticsManager {
             for row in rows {
                 guard online, canSend(token: token) else { return }
                 let record = row.record
-                let result = completedAPI.contains(record.id) ? nil :
+                let result = completedAPI[record.id] != nil ? nil :
                     await send(record: record, token: token, stored: true)
                 guard canSend(token: token) else { return }
                 try finish(record: record, failures: row.failures, error: result)
@@ -364,7 +422,7 @@ actor AnalyticsManager {
     private var nextLimitLog: TimeInterval = 0
     private var configuration: DeliveryConfiguration?
     private var handedOff: Set<UUID> = []
-    private var completedAPI: Set<UUID> = []
+    private var completedAPI: [UUID: QSReliableEventReceipt.Status] = [:]
     private var store: EventDatabase?
     private var monitor: NetworkMonitor?
     private var online = false

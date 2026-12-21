@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SQLite3
 
@@ -39,9 +40,16 @@ final class EventDatabase {
                     WHEN NEW.targets = 0 BEGIN DELETE FROM events WHERE id = NEW.id; END
                     """)
             }
-            if version < Self.schemaVersion {
+            if version < 2 {
                 // 保留已版本化的事件。升级前的记录属于第 0 代。
                 try execute("ALTER TABLE events ADD COLUMN generation INTEGER NOT NULL DEFAULT 0")
+            }
+            if version < 3 {
+                try execute("ALTER TABLE events ADD COLUMN receipt_key TEXT")
+                try execute("ALTER TABLE events ADD COLUMN sequence_key TEXT")
+                try execute("CREATE UNIQUE INDEX reliable_pending ON events(receipt_key) WHERE targets IN (1,3) AND receipt_key IS NOT NULL")
+                try execute("CREATE INDEX ordered_pending ON events(sequence_key) WHERE targets IN (1,3) AND sequence_key IS NOT NULL")
+                try execute("CREATE TABLE receipts (key TEXT PRIMARY KEY NOT NULL, status INTEGER NOT NULL)")
                 try execute("PRAGMA user_version = \(Self.schemaVersion)")
             }
             try execute("COMMIT")
@@ -82,15 +90,65 @@ final class EventDatabase {
     /// 首次提交是唯一的 INSERT。暂存转派发、渠道完成和重试均更新同一行。
     @discardableResult
     func insert(_ record: StoredEvent, targets: DeliveryTargets = .api,
-                generation: UInt64 = 0, enqueuedAt: TimeInterval = Date().timeIntervalSince1970) throws -> Bool {
+                generation: UInt64 = 0, enqueuedAt: TimeInterval = Date().timeIntervalSince1970,
+                sequenceKey: String? = nil) throws -> Bool {
         guard !targets.isEmpty else { return false }
+        var receiptKey: String?
+        if let eventID = record.reliableID {
+            guard let api = record.api, targets.contains(.api) else { throw QSEventAnalyticsError.notInitialized }
+            guard try status(api: api, eventID: eventID) == nil else { return false }
+            receiptKey = Self.digest(scope: api, value: eventID)
+        }
         try execute("""
-            INSERT INTO events(id,snapshot,due,targets,generation) VALUES(?1,?2,?3,\(targets.rawValue),\(generation))
+            INSERT INTO events(id,snapshot,due,targets,generation,receipt_key,sequence_key)
+            VALUES(?1,?2,?3,\(targets.rawValue),\(generation),?4,?5)
             ON CONFLICT(id) DO NOTHING
-            """, id: record.id, snapshot: record, due: enqueuedAt)
+            """, id: record.id, snapshot: record, due: enqueuedAt, receiptKey: receiptKey,
+             groupKey: sequenceKey.map { Self.digest(scope: record.api ?? "", value: $0) })
         let inserted = sqlite3_changes(db) == 1
         checkSize()
         return inserted
+    }
+
+    private static func digest(scope: String, value: String) -> String {
+        Data(SHA256.hash(data: Data((scope + "\0" + value).utf8))).base64EncodedString()
+    }
+
+    func status(api: String, eventID: String) throws -> QSReliableEventReceipt.Status? {
+        try query("""
+            SELECT status FROM receipts WHERE key = ?1
+            UNION ALL SELECT 0 FROM events WHERE receipt_key = ?1 AND targets IN (1,3) LIMIT 1
+            """) { statement in
+            let key = Self.digest(scope: api, value: eventID)
+            try bind(text: key, at: 1, to: statement)
+            switch sqlite3_step(statement) {
+            case SQLITE_DONE: return nil
+            case SQLITE_ROW:
+                guard let result = QSReliableEventReceipt.Status(rawValue: Int(sqlite3_column_int(statement, 0)))
+                else { throw QSEventAnalyticsError.database }
+                return result
+            default: throw QSEventAnalyticsError.database
+            }
+        }
+    }
+
+    /// 回执与 API 待发位同一事务提交，清空最后一个渠道后只保留摘要和结果。
+    func finishReliable(id: UUID, status: QSReliableEventReceipt.Status) throws {
+        guard status != .pending else { throw QSEventAnalyticsError.invalidEvent }
+        try execute("BEGIN IMMEDIATE")
+        do {
+            try execute("""
+                INSERT INTO receipts(key,status) SELECT receipt_key,\(status.rawValue) FROM events
+                WHERE id = ? AND receipt_key IS NOT NULL AND targets IN (1,3)
+                """, id: id)
+            guard sqlite3_changes(db) == 1 else { throw QSEventAnalyticsError.database }
+            try complete(id: id, target: .api)
+            guard sqlite3_changes(db) == 1 else { throw QSEventAnalyticsError.database }
+            try execute("COMMIT")
+        } catch {
+            try? execute("ROLLBACK")
+            throw error
+        }
     }
 
     func contains(id: UUID) throws -> Bool {
@@ -111,6 +169,7 @@ final class EventDatabase {
         guard !targets.isEmpty else { return }
         if targets == .all {
             try execute("DELETE FROM events WHERE generation < \(generation)")
+            try execute("DELETE FROM receipts")
         } else {
             try execute("UPDATE events SET targets = targets & ~\(targets.rawValue) WHERE generation < \(generation) AND targets & \(targets.rawValue) != 0")
         }
@@ -135,7 +194,7 @@ final class EventDatabase {
     }
 
     func nextDeadline() throws -> TimeInterval? {
-        try query("SELECT MIN(due) FROM events WHERE targets & 1 != 0") { statement in
+        try query("SELECT MIN(due) FROM events WHERE \(Self.sendableAPI)") { statement in
             guard sqlite3_step(statement) == SQLITE_ROW else { throw QSEventAnalyticsError.database }
             return sqlite3_column_type(statement, 0) == SQLITE_NULL ? nil : sqlite3_column_double(statement, 0)
         }
@@ -157,7 +216,7 @@ final class EventDatabase {
     func pending(at now: TimeInterval, target: DeliveryTargets = .api) throws -> [Row] {
         let filter: String
         switch target {
-        case .api: filter = "due <= ? AND targets IN (1,3) ORDER BY due, rowid"
+        case .api: filter = "due <= ? AND \(Self.sendableAPI) ORDER BY due, rowid"
         case .firebase: filter = "targets IN (2,3) ORDER BY rowid"
         case .unbound: filter = "targets = 4 ORDER BY rowid"
         default: throw QSEventAnalyticsError.database
@@ -177,7 +236,7 @@ final class EventDatabase {
         decoder.nonConformingFloatDecodingStrategy = .convertFromString(
             positiveInfinity: "Infinity", negativeInfinity: "-Infinity", nan: "NaN"
         )
-        try query("SELECT rowid,id,snapshot,failures FROM events WHERE \(filter) LIMIT 50") { statement in
+        try query("SELECT rowid,id,snapshot,failures,receipt_key FROM events WHERE \(filter) LIMIT 50") { statement in
             if let cutoff, sqlite3_bind_double(statement, 1, cutoff) != SQLITE_OK {
                 throw QSEventAnalyticsError.database
             }
@@ -191,7 +250,8 @@ final class EventDatabase {
                           let bytes = sqlite3_column_blob(statement, 2),
                           let record = try? decoder.decode(StoredEvent.self, from: Data(bytes: bytes, count: length)),
                           String(cString: key) == record.id.uuidString,
-                          record.hasConsistentIdentity else {
+                          record.hasConsistentIdentity,
+                          matchesReceipt(record: record, column: sqlite3_column_text(statement, 4)) else {
                         damaged.append(rowID)
                         continue
                     }
@@ -208,6 +268,12 @@ final class EventDatabase {
             AnalyticsLog.error(.corruptRecord)
         }
         return (rows, last)
+    }
+
+    private func matchesReceipt(record: StoredEvent, column: UnsafePointer<UInt8>?) -> Bool {
+        guard let eventID = record.reliableID else { return column == nil }
+        guard let column, let api = record.api else { return false }
+        return String(cString: column) == Self.digest(scope: api, value: eventID)
     }
 
     private func checkSize() {
@@ -228,7 +294,13 @@ final class EventDatabase {
         }
     }
 
-    private func execute(_ sql: String, id: UUID? = nil, snapshot: StoredEvent? = nil, due: TimeInterval? = nil) throws {
+    private func bind(text: String, at index: Int32, to statement: OpaquePointer) throws {
+        let copy = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        guard sqlite3_bind_text(statement, index, text, -1, copy) == SQLITE_OK else { throw QSEventAnalyticsError.database }
+    }
+
+    private func execute(_ sql: String, id: UUID? = nil, snapshot: StoredEvent? = nil, due: TimeInterval? = nil,
+                         receiptKey: String? = nil, groupKey: String? = nil) throws {
         try query(sql) { statement in
             let copy = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
             if let id, sqlite3_bind_text(statement, 1, id.uuidString, -1, copy) != SQLITE_OK {
@@ -246,6 +318,8 @@ final class EventDatabase {
                 }
                 guard status == SQLITE_OK else { throw QSEventAnalyticsError.database }
             }
+            if let receiptKey { try bind(text: receiptKey, at: 4, to: statement) }
+            if let groupKey { try bind(text: groupKey, at: 5, to: statement) }
             if let due, sqlite3_bind_double(statement, snapshot == nil ? 2 : 3, due) != SQLITE_OK { throw QSEventAnalyticsError.database }
             guard sqlite3_step(statement) == SQLITE_DONE else { throw QSEventAnalyticsError.database }
         }
@@ -263,7 +337,14 @@ final class EventDatabase {
     /// Properties
 
     typealias Row = (record: StoredEvent, failures: Int)
-    private static let schemaVersion: Int32 = 2
+    // 定时器和取批共用队首条件，避免已到期的后续事件越过退避中的前一条或触发空转。
+    private static let sendableAPI = """
+        targets IN (1,3) AND (sequence_key IS NULL OR NOT EXISTS (
+            SELECT 1 FROM events AS earlier WHERE earlier.sequence_key = events.sequence_key
+            AND earlier.targets IN (1,3) AND earlier.rowid < events.rowid
+        ))
+        """
+    private static let schemaVersion: Int32 = 3
     private let db: OpaquePointer
     private var nextSizeCheck: TimeInterval = 0
 }

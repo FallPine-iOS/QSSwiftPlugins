@@ -10,7 +10,7 @@ struct EventDraft {
         values.merge(common) { _, dynamic in dynamic }
         if let source { values["source_page"] = .string(source) }
         if type == .pageIn || type == .pageOut { values["duration_ms"] = duration }
-        values["event_id"] = .string(id.uuidString)
+        values["event_id"] = .string(reliableID ?? id.uuidString)
         values["session_id"] = nil
         return QSApiEventModel(sessionId: session, code: code, name: name, type: type,
                                belongPage: page, timestamp: time, extra: values)
@@ -28,4 +28,5 @@ struct EventDraft {
     var extra: [String: QSEventValue] = [:]
     var source: String?
     var duration: QSEventValue?
+    var reliableID: String?
 }

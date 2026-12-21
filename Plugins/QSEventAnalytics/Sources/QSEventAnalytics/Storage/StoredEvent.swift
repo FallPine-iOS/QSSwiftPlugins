@@ -12,21 +12,23 @@ struct StoredEvent: Codable, Sendable {
         guard let config else { return }
         api = config.api
         names = config.parameterNameModel
-        ignoreFailure = config.ignoreFailedEventCodes.contains(event.code)
+        ignoreFailure = reliableID == nil && config.ignoreFailedEventCodes.contains(event.code)
     }
 
     /// Properties
 
+    var eventID: String { reliableID ?? id.uuidString }
+
     /// 用缓存自身的映射验证最终将要发送的字节，不修复、重建或改写旧请求。
     var hasConsistentIdentity: Bool {
-        guard event.extra?["event_id"] == .string(id.uuidString) else { return false }
+        guard event.extra?["event_id"] == .string(eventID) else { return false }
         guard let body else { return true }
         guard let names,
               let request = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
               let text = request[names.eventContent] as? String,
               let content = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
               let raw = content["event_id"] as? String else { return false }
-        return raw == id.uuidString && UUID(uuidString: raw) == id
+        return raw == eventID
     }
 
     let id: UUID
@@ -38,4 +40,5 @@ struct StoredEvent: Codable, Sendable {
     let environment: String
     var body: Data?
     var ignoreFailure: Bool?
+    var reliableID: String?
 }

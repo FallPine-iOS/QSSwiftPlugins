@@ -1,6 +1,6 @@
 # QSEventAnalytics
 
-原生 Swift 事件埋点库，提供一个 SPM 产品和统一的 `addEvent` 入口。API 和 Firebase 可单独启用，也可同时启用。本文对应 1.0.2。事件类型已变更，更新前请迁移调用方，旧枚举不再提供。
+原生 Swift 事件埋点库。普通埋点使用 `addEvent`，API 和 Firebase 可单独启用，也可同时启用。1.0.3 新增 `addReliableEvent`、分组顺序上报和 API 回执查询。
 
 ## 从 1.0.1 及更早版本升级到 1.0.2
 
@@ -10,7 +10,7 @@
 
 ## 接入
 
-在 Xcode 的 **File → Add Package Dependencies → Add Local** 选择 `Plugins/QSEventAnalytics`，给 App target 添加同名产品。在 QSSwiftPlugins 中会使用相邻的 QSDeviceInfo 源码。远程接入时，在 Xcode 添加 `https://github.com/FallPine-iOS/QSEventAnalytics-SPM.git`，选择 1.0.2。当前包要求 QSDeviceInfo-SPM 1.0.3 及以上兼容版本。用户标识和单次事件标识分别存放，不能互换。
+在 Xcode 的 **File → Add Package Dependencies → Add Local** 选择 `Plugins/QSEventAnalytics`，给 App target 添加同名产品。在 QSSwiftPlugins 中会使用相邻的 QSDeviceInfo 源码。远程接入时，在 Xcode 添加 `https://github.com/FallPine-iOS/QSEventAnalytics-SPM.git`，选择 1.0.3。当前包要求 QSDeviceInfo-SPM 1.0.3 及以上兼容版本。用户标识和单次事件标识分别存放，不能互换。
 
 | 平台 | 清单最低版本 | 支持模式 |
 | --- | --- | --- |
@@ -53,7 +53,7 @@ func configureEvents(launchTime: Int64) async throws {
 
 - `launchTime` 传实际冷启动的毫秒时间戳。把初始化放进独立任务，首屏无需等待。成功返回时，必要清理已完成，至少一个目标能立即接收事件。无需等待网络请求、历史补报、Firebase 接收或其他渠道重试。全局清理未完成或所有所需渠道清理均失败时抛出 `.cleanupFailed`。配置被后续操作取代时可能抛出 `.configurationSuperseded`。
 - API 和 Firebase 各自判断是否可用。混合模式中一个渠道配置错误不影响另一个渠道。没有就绪渠道时初始化抛错。配置缺失、内容错误、平台不支持时不为该渠道新增暂存，下次显式初始化或重启再判断。
-- 初次配置前提交的事件先异步写入 SQLite。初始化后按原顺序派发。API 初始化仅校验本地配置，Firebase 配置文件暂不可读等临时或未知异常会在 5、10、30、60、120 秒后重试。耗尽次数后保留待发记录。显式初始化会取消旧的初始化重试任务。
+- 初次配置前提交的普通事件先异步写入 SQLite。初始化后按原顺序派发。API 初始化仅校验本地配置，Firebase 配置文件暂不可读等临时或未知异常会在 5、10、30、60、120 秒后重试。耗尽次数后保留待发记录。显式初始化会取消旧的初始化重试任务。
 - 每次进程首次使用时自动生成 `sessionId`。调用 `QSEventAnalytics.updateSessionId()` 更新会话，读取 `QSEventAnalytics.sessionId` 获取当前值。前后台切换和重复初始化不更新会话。跨会话任务使用结果发生时的会话，补报保持原会话。
 
 ## 公共参数及停止采集
@@ -69,7 +69,7 @@ func registerParameters(isVIP: @escaping @Sendable () -> Bool?) {
 }
 ```
 
-回调在打点调用线程同步取值，需轻量、线程安全，避免发起网络请求、执行耗时操作或在回调内再次打点。只通过该回调提供会员状态等动态字段。按插件实际生成的有效值、当前回调值、本次显式参数、历史页面参数的优先级合并。插件独占事件及会话标识，并计算页面耗时。任务耗时可由业务层传入。实际推导的直接来源优先，否则 `source_page` 正常合并。已识别的动态字段缺失或非法时不恢复过期值。解除或替换回调会重置已识别字段，允许新提交使用同名参数，不恢复已删除的历史值。普通有效事件读取一次，同一次导航的离开与进入共用一次快照，事件 ID 和页面信息仍各自独立。重复通知、无效操作、无事件的导航、初始化暂存恢复及补报不调用回调。使用 `setCommonParameters(provider: nil)` 解除注册。
+回调在打点调用线程同步取值，需轻量、线程安全，避免发起网络请求、执行耗时操作或在回调内再次打点。只通过该回调提供会员状态等动态字段。按插件实际生成的有效值、当前回调值、本次显式参数、历史页面参数的优先级合并。插件独占事件及会话标识，并计算页面耗时。任务耗时可由业务层传入。实际推导的直接来源优先，否则 `source_page` 正常合并。已识别的动态字段缺失或非法时不恢复过期值。解除或替换回调会重置已识别字段，允许新提交使用同名参数，不恢复已删除的历史值。普通有效事件读取一次，同一次导航的离开与进入共用一次快照，事件 ID 和页面信息仍各自独立。重复页面通知、无效操作、无事件的导航、初始化暂存恢复及补报不调用回调。可靠事件在入库时去重，宿主主动重复提交仍会读取公共参数。使用 `setCommonParameters(provider: nil)` 解除注册。
 
 用户撤销授权时在主线程调用 `QSEventAnalytics.stop()`。插件立即拒绝新打点，清空页面及计时，解除参数回调，作废旧渠道版本，后台停止网络监听、定时器和重试任务，清理 SQLite 并尽可能取消在途请求。已送达的请求或已经提交给 SDK 的事件无法撤回。宿主负责保存授权选择并管理 SDK 自身的采集。重新获得授权后显式初始化并重新注册公共参数。停止和重新初始化不会重置本进程的启动防重标记。
 
@@ -88,12 +88,12 @@ QSEventAnalytics.addEvent(
 ```
 
 - 业务层传完整事件编码和中文对象名。编码以英文小写字母开头，仅使用英文小写字母、数字、下划线，最长 40 个字符，超长不截断。所有模式的 `addEvent` 都必须传入 `code`、`name` 和 `type`，初始化前后同样校验。插件拼接中文前缀。未传 `belongPage` 时默认归属当前页，跨页面任务需显式传原页面。
-- API 顶层保持 14 个字段。`uuid` 是 QSDeviceInfo 提供的用户标识。每次独立事件生成一个 UUID 作为数据库主键及 `eventContent` 中的 `event_id`，调用方同名值会被覆盖。即使没有业务参数，`eventContent` 也会包含标识。API 使用 POST JSON，只有 HTTP 200 且响应中数字 code 等于 0 才算成功。
+- API 顶层保持 14 个字段。`uuid` 是 QSDeviceInfo 提供的用户标识。每次普通事件生成一个 UUID 作为数据库主键及 `eventContent` 中的 `event_id`，调用方同名值会被覆盖。即使没有业务参数，`eventContent` 也会包含标识。API 使用 POST JSON，只有 HTTP 200 且响应中数字 code 等于 0 才算成功。
 - 扩展参数接受字符串、整数、浮点数、布尔值和字符串数组。动态变量可使用 `.string(text)`、`.integer(count)`、`.double(price)`、`.bool(isVIP)`、`.strings(ids)`。布尔值转换成 1 或 0，数组转换成 JSON 字符串。不要在业务层预转义。未知值省略。
 - 可选业务参数与动态参数逐字段校验，空白字段名、NaN 和正负无穷会被剔除并输出脱敏诊断。即使全部可选字段均无效，也会保留合法事件和页面进出计时。必填项错误仍拒绝事件。
 - 时间戳使用 Int64 毫秒。无所属页时传空字符串。countryCode 和 cityCode 沿用后台的国家名称和城市名称约定。IP 查询失败时三项为空字符串。Debug 发送 dev，Release 发送 prd。
 - Firebase 只调用 `Analytics.logEvent(code, parameters: nil)`，不传任何自定义参数，包括 `event_id`。纯 Firebase 使用相同的三个必填参数，仅在 SDK 派发阶段省略参数。保留名称和前缀会被该渠道跳过。SDK 自动采集信息由宿主管理。
-- 同步提交，后台落库和派发。没有上报结果回调，通过脱敏日志定位问题。App 在冷启动时主动调用 `addEvent(code: "app_launch", name: "App冷启动", type: .appLaunch)`。`app_launch` 与 `.appLaunch` 必须双向匹配，错配或空名称不占用启动名额。每个进程仅接受第一次有效的启动类型提交，重试走原记录。弹窗、曝光、点击、手势、任务、交易结果等由 App 按真实业务事实去重。
+- 普通事件同步提交，后台落库和派发。普通接口没有上报结果回调，通过脱敏日志定位问题。App 在冷启动时主动调用 `addEvent(code: "app_launch", name: "App冷启动", type: .appLaunch)`。`app_launch` 与 `.appLaunch` 必须双向匹配，错配或空名称不占用启动名额。每个进程仅接受第一次有效的启动类型提交，重试走原记录。弹窗、曝光、点击、手势、任务、交易结果等由 App 按真实业务事实去重。
 
 | 事件类型 | 枚举 | 后台编码 | 中文名示例 |
 |---|---|---|---|
@@ -111,6 +111,33 @@ QSEventAnalytics.addEvent(
 | 任务失败 | taskFailure | load | 任务失败-视频导出 |
 | 任务取消 | taskCancel | load | 任务取消-视频导出 |
 | 状态改变 | stateChange | load | 状态改变-会员权益 |
+
+## 可靠业务事件（1.0.3）
+
+在 `.api` 或 `.all` 初始化成功后使用。适合需要跨启动去重、等待业务服务器回执的事件。冷启动与页面进出仍使用原接口。数据库升级到版本 3，保留 1.0.2 已有的待发记录、请求体、渠道和重试时间。无版本号的旧库维持原处理方式。
+
+```swift
+import QSEventAnalytics
+
+func submitCancellation(eventID: String, subscriptionKey: String, observedAtMs: Int64) async throws -> Bool {
+    let receipt = try await QSEventAnalytics.addReliableEvent(
+        code: "iap_cancel_auto_renew", name: "取消自动续订", type: .stateChange,
+        eventID: eventID, sequenceKey: subscriptionKey, timestamp: observedAtMs,
+        extra: ["eventID": .string(eventID)]
+    )
+    return receipt.status == .confirmed
+}
+
+func confirmed(eventID: String) async throws -> Bool {
+    try await QSEventAnalytics.reliableEventStatus(eventID: eventID) == .confirmed
+}
+```
+
+- 宿主应在首次提交前保存稳定的非空 `eventID`，重试和重启后沿用。同一 API 地址和事件 ID 只接受首份事件，重复提交返回已保存状态。省略 ID 时自动生成 UUID，可从返回的 `receipt.eventID` 读取。业务 ID 写入 `eventContent.event_id`，插件另用内部 UUID 标识数据库行。额外的 `eventID` 业务字段按服务端协议选传。
+- `.pending` 表示已落库待确认。`.confirmed` 表示收到 HTTP 200 和数字业务码 0，且回执已经持久化。只有此状态可确认上游业务任务。`.rejected` 表示不可恢复错误，结束本次 API 发送并释放分组，宿主可据此排查。查询返回 `nil` 表示当前地址无记录。提交或查询抛错时保留上游任务。数据库不可用时可靠事件不会降级直发。
+- 可在初始化前监听 `NotificationCenter.default` 的 `QSEventAnalytics.apiConfirmed`，通知的 `object` 为事件 ID 字符串。通知在回执写入后发布，宿主自行切换到所需执行器。通知不重放，收到通知、启动恢复或重复提交时可查询持久化状态。回执仅保留地址和 ID 的组合摘要及结果，停止采集时随全局清理删除。
+- 同一 `sequenceKey` 只允许队首进入 API 发送批次，前一条退避期间不阻塞其他组和普通事件。按实际入队顺序处理，宿主应按业务发生顺序依次等待入队。分组标识仅在本地保存摘要，不上传。省略时不分组。可靠事件始终对可恢复错误执行退避重试，即使编码已列在普通事件的 `ignoreFailedEventCodes` 中。
+- Firebase 按入队顺序独立派发。API 成功时无需等待 Firebase，临时未就绪的 Firebase 任务仍保留。Firebase 已提交后只重试未完成的 API。所有请求的渠道处理完成后清除事件正文。服务端仍应根据 `event_id` 去重，SDK 调用与本地写回之间若进程中断，Firebase 仍可能重放。
 
 ## 页面栈和 Tab
 
@@ -156,9 +183,9 @@ QSEventAnalytics.switchTab(pageInstanceId: newHome, code: "home", name: "首页"
 - 初始化及清理命令按调用顺序处理。配置过期会阻止发送，已确定的清理仍会执行。API 地址或字段映射变更会取消旧任务、清除旧 API 待发位，不迁移旧记录，不影响 Firebase。仅修改 `ignoreFailedEventCodes`、只切换 Firebase 或重复相同配置会保留原 API 待发记录。
 - API、Firebase 各自登记清理版本，完成后分别移除该版本的标记。仅清除对应版本之前的历史记录。旧任务无法清掉较新的标记。局部清理失败只阻断对应渠道及其直发，标记保留并等待恢复，不影响其他可用渠道。
 - 回调前固定事件标识、时间、会话、页面、来源、业务参数、目标及其配置版本。锁外获取动态参数后复核原目标。保留原会话及原忽略策略，放弃已失效渠道，不补发给新启用渠道。回调期间停止采集则放弃本次事件。首次初始化前产生的事件等待绑定。API 首次构建请求时异步读取用户标识和 IP，完整请求体持久化后复用。各渠道独立检查配置版本。临时初始化失败和重试耗尽时保留待发状态。配置错误、平台不支持或主动关闭渠道时清除相应待发状态，不影响其余渠道。重新启用后不会恢复已清除记录。全部配置均不可用时清除未绑定暂存，停止新增无目标事件。
-- 数据库无法打开且没有对应清理限制时，已就绪渠道可直接发送。数据库恢复后继续正常缓存和补报。首次写库失败且确认未入库时，沿用原 `event_id` 向就绪渠道直接尝试一次。主键已存在或无法确认写入结果时不重复直发。API 兜底直发最多并发 3 个，超出上限直接放弃，任务完成释放名额，不排队、不重试。重复故障日志限频。未就绪或直发失败可能丢失事件，Firebase 和正常缓存队列不受此上限影响。
-- 已有请求体按原字段映射解析其 JSON 对象和 `eventContent` 中的 JSON 对象。SQLite 主键、记录 UUID、扩展参数及请求体中的 `event_id` 必须是同一合法 UUID。解码失败、字段缺失、格式非法或标识不一致时删除整条损坏记录，包括其他待发渠道，不重建请求或标识，不记录原始内容。没有生成过请求体的事件仍正常组装，已校验的请求体原样补发。整批损坏时继续读取后续批次。数据库查询或删除失败会暂停当轮处理。
-- 仅取到期记录，首次使用入队时间，失败后使用下次重试时间。按可发送时间、入库顺序排序，每批最多 50 条。网络异常、HTTP 408、429、5xx、标识暂不可用、响应格式错误、业务 code 非零等继续重试。HTTP 400、401、403、404、422 和本地参数或编码错误结束该渠道处理。`ignoreFailedEventCodes` 中的事件首次 API 失败后不补报。
+- 普通事件在数据库无法打开且没有对应清理限制时，已就绪渠道可直接发送。数据库恢复后继续正常缓存和补报。首次写库失败且确认未入库时，沿用原 `event_id` 向就绪渠道直接尝试一次。主键已存在或无法确认写入结果时不重复直发。API 兜底直发最多并发 3 个，超出上限直接放弃，任务完成释放名额，不排队、不重试。重复故障日志限频。未就绪或直发失败可能丢失事件，Firebase 和正常缓存队列不受此上限影响。
+- 已有请求体按原字段映射解析其 JSON 对象和 `eventContent` 中的 JSON 对象。SQLite 主键必须匹配记录 UUID。扩展参数及请求体中的 `event_id` 须与该 UUID 或可靠事件的业务 ID 一致。解码失败、字段缺失、格式非法或标识不一致时删除整条损坏记录，包括其他待发渠道，不重建请求或标识，不记录原始内容。没有生成过请求体的事件仍正常组装，已校验的请求体原样补发。整批损坏时继续读取后续批次。数据库查询或删除失败会暂停当轮处理。
+- 仅取到期记录，首次使用入队时间，失败后使用下次重试时间。按可发送时间、入库顺序排序，每批最多 50 条。网络异常、HTTP 408、429、5xx、标识暂不可用、响应格式错误、业务 code 非零等继续重试。HTTP 400、401、403、404、422 和本地参数或编码错误结束该渠道处理。`ignoreFailedEventCodes` 中的普通事件首次 API 失败后不补报。
 - 上报重试间隔从 5 秒翻倍至 30 分钟。无次数、容量、有效期上限，不区分业务优先级。超过 100 MiB 时每小时最多警告一次。长期失败的不同事件可能持续占用磁盘。系统挂起、离线时不保证准时派发。
 - 业务层重复提交普通事件会产生新的事件标识。API 已落库但响应丢失时，需要服务端解析 `eventContent.event_id` 去重。Firebase 无接收回执，SDK 接收后至写回数据库前异常退出仍可能重放。落库前退出、存储故障、卸载或 tvOS 清理 Caches 可能丢失事件。
 - SQLite 保存事件与请求数据，业务层须在提交前脱敏，勿传凭据、收据、输入原文等敏感信息。宿主应核对隐私清单、数据用途与用户授权。

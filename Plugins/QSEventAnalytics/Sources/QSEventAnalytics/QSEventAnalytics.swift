@@ -110,6 +110,22 @@ public enum QSEventAnalytics {
                    extra: extra, pageInstanceId: pageInstanceId)
     }
 
+    /// 在 API 或混合模式初始化后调用。返回时任务已持久化，重复提交返回同一事件的状态。
+    @discardableResult
+    public static func addReliableEvent(
+        code: String, name: String, type: QSApiEventType, eventID: String = UUID().uuidString,
+        sequenceKey: String? = nil, belongPage: String? = nil,
+        timestamp: Int64? = nil, extra: [String: QSEventValue]? = nil
+    ) async throws -> QSReliableEventReceipt {
+        try await router.addReliable(eventID: eventID, sequenceKey: sequenceKey, code: code, name: name,
+                                     type: type, belongPage: belongPage, timestamp: timestamp, extra: extra)
+    }
+
+    /// 查询当前接口的持久化结果，未找到时返回 nil。仅 confirmed 可确认上游任务。
+    public static func reliableEventStatus(eventID: String) async throws -> QSReliableEventReceipt.Status? {
+        try await router.status(eventID: eventID)
+    }
+
     /// 每个路由实例创建一次，由宿主保存到该实例销毁。
     public static func makePageInstanceId() -> String { UUID().uuidString }
 
@@ -151,6 +167,9 @@ public enum QSEventAnalytics {
 
     /// Properties
 
+    /// API 回执落盘后发出，object 为事件 ID。进程重启后请主动查询遗漏的回执。
+    public static let apiConfirmed = Notification.Name("QSEventAnalytics.apiConfirmed")
+
     public static var sessionId: String { router.sessionId }
     public static var currentPageData: QSPageData? { router.currentPage }
     public static var currentPageCode: String { currentPageData?.code ?? "" }
@@ -164,18 +183,7 @@ public enum QSEventAnalytics {
         Task(priority: .utility) {
             defer { withExtendedLifetime(lifecycle) {} }
             let manager = AnalyticsManager(journal: journal)
-            for await command in stream {
-                switch command {
-                case .configure(let config, let readiness):
-                    do {
-                        try await manager.configure(config: config)
-                        readiness?.resume()
-                    } catch { readiness?.resume(throwing: error) }
-                case .submit(let record, let targets):
-                    await manager.submit(record: record, targets: targets)
-                case .stop(let sequence): await manager.stop(sequence: sequence)
-                }
-            }
+            for await command in stream { await manager.handle(command: command) }
         }
         return router
     }()

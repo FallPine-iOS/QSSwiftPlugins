@@ -73,16 +73,10 @@ final class RecoveryTests: XCTestCase {
         let commands = router.commands
         let consumer = Task {
             for await command in commands {
-                switch command {
-                case .stop(let version): await manager.stop(sequence: version)
-                case .configure(let config, let completion):
-                    do {
-                        try await manager.configure(config: config)
-                        completion?.resume()
-                    } catch { completion?.resume(throwing: error) }
-                case .submit(let row, let targets):
+                if case .submit(let row, let targets) = command {
                     return row.event.code == "app_launch" && targets == .api
                 }
+                await manager.handle(command: command)
             }
             return false
         }

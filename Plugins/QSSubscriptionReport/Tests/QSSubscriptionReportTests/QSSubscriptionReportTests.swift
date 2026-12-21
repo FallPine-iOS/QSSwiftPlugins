@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import QSAesEncrypt
 import QSJSONParser
@@ -10,7 +11,9 @@ final class QSSubscriptionReportTests: XCTestCase {
 
     override func tearDown() {
         for id in [transactionId, transactionId + "-other"] {
-            SubscriptionReportStore.remove(id: SubscriptionReportStore.storageKey(transactionId: id))
+            if let store = try? SubscriptionReportStore(config: config()) {
+                QSSharedPreferences.remove(key: store.storageKey(transactionId: id))
+            }
         }
         super.tearDown()
     }
@@ -72,7 +75,7 @@ final class QSSubscriptionReportTests: XCTestCase {
         }
 
         let restarted = SubscriptionReportManager()
-        for incompatible in [config(url: "https://different.example"), config(uid: "new-user"),
+        for incompatible in [config(uid: "new-user"),
                              config(secret: "9876543210987654"), config(iv: "0123456789123456")] {
             let jobs = await restarted.configure(config: incompatible)
             XCTAssertTrue(jobs.isEmpty)
@@ -111,7 +114,7 @@ final class QSSubscriptionReportTests: XCTestCase {
         let settings = config()
         let request = try SubscriptionReportRequest(config: settings)
         let data = try request.encryptedContent(
-            input: input(), userId: "device-user", token: "", timezone: "",
+            input: input(current: "never-upload-this-order"), userId: "device-user", token: "", timezone: "",
             appVersion: "1.2", deviceType: "ios", deviceModel: "iPhone16,2", deviceOSVersion: "iOS 18.0"
         )
         let text = try QSAesEncrypt.decrypt(secretKey: settings.aesSecretKey, iv: settings.aesIv, ciphertext: data)
@@ -169,6 +172,7 @@ final class QSSubscriptionReportTests: XCTestCase {
         _ = await manager.configure(config: settings)
         let initial = await manager.enqueue(input: input())
         let job = try XCTUnwrap(initial)
+        defer { QSSharedPreferences.remove(key: job.id) }
         let lookup = Task { await manager.run(job: job) { _ in nil } }
         defer { lookup.cancel() }
         let waiting = try await waitForFailure(job: job)
@@ -214,9 +218,69 @@ final class QSSubscriptionReportTests: XCTestCase {
         }
         XCTAssertTrue(success)
         XCTAssertEqual(server.requestCount, 2)
-        XCTAssertFalse(SubscriptionReportStore.contains(id: job.id))
+        XCTAssertEqual(QSSharedPreferences.getBool(key: job.id), true)
+        XCTAssertNil(QSSharedPreferences.getData(key: job.id))
         let afterSuccess = await third.enqueue(input: input())
-        XCTAssertNotNil(afterSuccess)
+        XCTAssertNil(afterSuccess)
+        let restarted = SubscriptionReportManager()
+        let pending = await restarted.configure(config: settings)
+        let duplicateAfterRestart = await restarted.enqueue(input: input())
+        XCTAssertTrue(pending.isEmpty)
+        XCTAssertNil(duplicateAfterRestart)
+        XCTAssertEqual(server.requestCount, 2)
+    }
+
+    func testDistinctOrdersAndDestinationsSurviveRestart() async throws {
+        let settings = config()
+        let original = transactionId
+        let renewed = original + "-other"
+        let manager = SubscriptionReportManager()
+        _ = await manager.configure(config: settings)
+        let initial = await manager.enqueue(input: input(current: original))
+        let first = try XCTUnwrap(initial)
+        let legacy = await manager.enqueue(input: input())
+        XCTAssertNil(legacy)
+        let next = await manager.enqueue(input: input(current: renewed))
+        let second = try XCTUnwrap(next)
+        XCTAssertNotEqual(first.id, second.id)
+        SubscriptionReportStore.complete(id: first.id)
+        let restarted = SubscriptionReportManager()
+        let restored = await restarted.configure(config: settings)
+        XCTAssertEqual(restored.map(\.id), [second.id])
+        guard case .preparing(let draft) = restored.first?.record.stage else { return XCTFail() }
+        XCTAssertEqual(draft.transactionId, renewed)
+        XCTAssertEqual(draft.originTransactionId, original)
+        for current in [nil, " ", original, renewed] {
+            let duplicate = await restarted.enqueue(input: input(current: current))
+            XCTAssertNil(duplicate)
+        }
+        let alternate = config(url: settings.apiUrl + "/other")
+        let other = await restarted.configure(config: alternate)
+        XCTAssertTrue(other.isEmpty)
+        for order in [original, renewed] {
+            let result = await restarted.enqueue(input: input(current: order))
+            let job = try XCTUnwrap(result)
+            QSSharedPreferences.remove(key: job.id)
+            XCTAssertFalse([first.id, second.id].contains(job.id))
+        }
+    }
+
+    func testLegacyCiphertextMovesOnlyAfterMatchingConfiguration() async throws {
+        let settings = config()
+        let store = try SubscriptionReportStore(config: settings)
+        let legacy = "QSSubscriptionReport.pending.v1." + Data(SHA256.hash(data: Data(transactionId.utf8))).base64EncodedString()
+        defer { QSSharedPreferences.remove(key: legacy) }
+        try store.save(record: .init(stage: .uploading("old-request")), id: legacy)
+        let manager = SubscriptionReportManager()
+        let wrong = await manager.configure(config: config(url: settings.apiUrl + "/other"))
+        XCTAssertTrue(wrong.isEmpty)
+        XCTAssertTrue(SubscriptionReportStore.contains(id: legacy))
+        let restored = await manager.configure(config: settings)
+        XCTAssertEqual(restored.map(\.id), [store.storageKey(transactionId: transactionId)])
+        guard case .uploading("old-request") = restored.first?.record.stage else { return XCTFail() }
+        XCTAssertFalse(SubscriptionReportStore.contains(id: legacy))
+        let duplicate = await manager.enqueue(input: input())
+        XCTAssertNil(duplicate)
     }
 
     private func waitForFailure(
@@ -233,10 +297,10 @@ final class QSSubscriptionReportTests: XCTestCase {
         throw URLError(.timedOut)
     }
 
-    private func input(id: String? = nil, timestamp: Int64 = 1_710_000_000_123) -> SubscriptionReportInput {
+    private func input(id: String? = nil, current: String? = nil, timestamp: Int64 = 1_710_000_000_123) -> SubscriptionReportInput {
         SubscriptionReportInput(
             fcmId: "push-secret", originTransactionId: id ?? transactionId,
-            originalPurchaseDateMs: timestamp, locale: "zh_CN"
+            originalPurchaseDateMs: timestamp, locale: "zh_CN", transactionId: current
         )
     }
 

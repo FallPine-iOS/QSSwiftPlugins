@@ -83,6 +83,37 @@ final class EventRouter: @unchecked Sendable {
         }
     }
 
+    func addReliable(eventID: String, sequenceKey: String?, code: String, name: String, type: QSApiEventType,
+                     belongPage: String?, timestamp: Int64?, extra: [String: QSEventValue]?) async throws
+        -> QSReliableEventReceipt {
+        guard QSApiEventModel.validIdentity(code: code, name: name, type: type),
+              type != .appLaunch, type != .pageIn, type != .pageOut,
+              !eventID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              sequenceKey?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != true
+        else { throw QSEventAnalyticsError.invalidEvent }
+        let status = try await withCheckedThrowingContinuation { continuation in
+            let accepted = submit(sequenceKey: sequenceKey, receipt: continuation) {
+                [EventDraft(code: code, name: name, type: type, page: belongPage ?? pages.current?.code,
+                            time: timestamp ?? milliseconds, extra: extra?.validFields() ?? [:], reliableID: eventID)]
+            }
+            if !accepted { continuation.resume(throwing: QSEventAnalyticsError.notInitialized) }
+        }
+        return QSReliableEventReceipt(eventID: eventID, status: status)
+    }
+
+    func status(eventID: String) async throws -> QSReliableEventReceipt.Status? {
+        try await withCheckedThrowingContinuation { continuation in
+            lock.withLock {
+                guard !stopped, configuration?.activeTargets.contains(.api) == true,
+                      !journal.blockedTargets.contains(.api) else {
+                    continuation.resume(throwing: QSEventAnalyticsError.notInitialized)
+                    return
+                }
+                channel.continuation.yield(.status(eventID, continuation))
+            }
+        }
+    }
+
     func navigate(action: PageAction, timestamp: Int64? = nil, exitExtra: [String: QSEventValue]? = nil) {
         submit {
             let time = timestamp ?? milliseconds
@@ -110,14 +141,18 @@ final class EventRouter: @unchecked Sendable {
 
     func updateSessionId() { lock.withLock { session = UUID().uuidString } }
 
-    private func submit(prepare: () -> [EventDraft]) {
+    @discardableResult
+    private func submit(sequenceKey: String? = nil,
+                        receipt: CheckedContinuation<QSReliableEventReceipt.Status, Error>? = nil,
+                        prepare: () -> [EventDraft]) -> Bool {
         submissionLock.withLock {
             lock.lock()
             let config = configuration
             let allowed = config?.activeTargets.subtracting(journal.blockedTargets)
-            guard !stopped, !journal.blocksCollection, allowed?.isEmpty != true else {
+            guard !stopped, !journal.blocksCollection, allowed?.isEmpty != true,
+                  receipt == nil || allowed?.contains(.api) == true else {
                 lock.unlock()
-                return
+                return false
             }
             let drafts = prepare()
             let version = epoch
@@ -127,13 +162,13 @@ final class EventRouter: @unchecked Sendable {
             let parametersVersion = providerVersion
             let previousKeys = knownDynamicKeys
             lock.unlock()
-            guard !drafts.isEmpty else { return }
+            guard !drafts.isEmpty else { return false }
 
             let raw = read?() ?? [:]
             let common = raw.validFields()
             let dynamicKeys = previousKeys.union(raw.keys)
-            lock.withLock {
-                guard !stopped, !journal.blocksCollection, epoch == version else { return }
+            return lock.withLock {
+                guard !stopped, !journal.blocksCollection, epoch == version else { return false }
                 let newKeys = dynamicKeys.subtracting(previousKeys)
                 if !newKeys.isEmpty {
                     if parametersVersion == providerVersion { knownDynamicKeys.formUnion(newKeys) }
@@ -144,21 +179,30 @@ final class EventRouter: @unchecked Sendable {
                 var targets = origin?.activeTargets ?? .unbound
                 if let allowed { targets.formIntersection(allowed) }
                 targets.subtract(journal.blockedTargets)
-                guard !targets.isEmpty else { return }
+                guard !targets.isEmpty else { return false }
                 for draft in drafts {
                     let event = draft.model(session: session, common: common, dynamicKeys: dynamicKeys)
                     var record = StoredEvent(id: draft.id, event: event, systemVersion: systemVersion,
-                                             appVersion: appVersion, environment: environment)
+                                             appVersion: appVersion, environment: environment, reliableID: draft.reliableID)
                     var eligible = targets
                     if eligible.contains(.api) { record.bind(api: origin?.api) }
                     if eligible.contains(.firebase), !FirebaseEventReporter.isValid(code: event.code) {
                         eligible.remove(.firebase)
                         AnalyticsLog.error(.invalidFirebaseEvent)
                     }
-                    guard !eligible.isEmpty else { continue }
+                    guard !eligible.isEmpty else {
+                        if receipt != nil { return false }
+                        continue
+                    }
                     if draft.type == .appLaunch { launched = true }
+                    if let receipt {
+                        guard eligible.contains(.api) else { return false }
+                        channel.continuation.yield(.reliable(record, eligible, sequenceKey, receipt))
+                        return true
+                    }
                     channel.continuation.yield(.submit(record, eligible))
                 }
+                return true
             }
         }
     }
