@@ -55,7 +55,26 @@ final class QSRenewalLedgerTests: XCTestCase {
         let events = ledger.record(states: [changed, independent], persistEvents: false)
         XCTAssertEqual(events.map(\.kind), [.autoRenewCancelled])
         XCTAssertEqual(events.first?.transactionID, 100)
+        XCTAssertEqual(events.first?.originalTransactionID, 1)
         XCTAssertTrue(ledger.pending.isEmpty)
+    }
+
+    func testLegacyPendingEventsAndNewCyclesShareLedger() throws {
+        var ledger = QSRenewalLedger()
+        _ = ledger.record(states: [state(enabled: true)], persistEvents: true)
+        let old = ledger.record(states: [state(enabled: false, trial: false)], persistEvents: true)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(ledger)) as? [String: Any])
+        var rows = try XCTUnwrap(json["pending"] as? [[String: Any]])
+        rows[0]["originalTransactionID"] = nil
+        json["pending"] = rows
+        ledger = try JSONDecoder().decode(QSRenewalLedger.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(ledger.pending.first?.eventID, old.first?.eventID)
+        XCTAssertNil(ledger.pending.first?.originalTransactionID)
+        _ = ledger.record(states: [state(enabled: true, id: 2)], persistEvents: true)
+        _ = ledger.record(states: [state(enabled: false, id: 3)], persistEvents: true)
+        ledger = try restarted(ledger: ledger)
+        XCTAssertEqual(ledger.pending.map(\.transactionID), [1, 2, 3, 3])
+        XCTAssertEqual(ledger.pending.map(\.originalTransactionID), [nil, 1, 1, 1])
     }
 
     func testOldestBaselineEvictedByInsertionOrder() {

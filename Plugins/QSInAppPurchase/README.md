@@ -12,7 +12,7 @@
 本地开发时，在 Xcode 的 **File → Add Package Dependencies → Add Local** 中选择包含本文件的目录，向应用目标添加 `QSInAppPurchase` 产品。远程安装时使用 `https://github.com/FallPine-iOS/QSInAppPurchase-SPM.git`，选择已发布的版本。若宿主使用 Package.swift，分别将以下声明放入包依赖和目标依赖中。
 
 ```swift
-.package(url: "https://github.com/FallPine-iOS/QSInAppPurchase-SPM.git", from: "1.0.1")
+.package(url: "https://github.com/FallPine-iOS/QSInAppPurchase-SPM.git", from: "1.0.2")
 .product(name: "QSInAppPurchase", package: "QSInAppPurchase-SPM")
 ```
 
@@ -100,6 +100,30 @@ func buyMonthly(userID: UUID) async throws {
 
 购买返回值和交易通知可能涉及同一交易。业务上报请按交易 ID 和退款、升级状态去重。`QSPurchaseTransaction` 提供交易 ID、原始交易 ID、毫秒时间戳、价格、币种、试用标记、账号标识和 JWS 凭据。避免在日志中输出完整凭据。
 
+## 主动购买成功事件（1.0.2）
+
+需要追踪立即成功、等待批准和延迟交付的宿主，可以使用带 `context` 的购买入口。该入口独占本次请求的 `appAccountToken`，将随机 UUID 传给 StoreKit，分类和页面等业务字段保存在本机。已有固定账号令牌或其他购买选项的宿主继续使用原 `options` 接口，该接口不会创建主动购买事件。
+
+```swift
+// 启动时持有观察凭证，并主动读取尚未确认的结果。
+let observation = store.observePurchaseSuccess { event in
+    // 交给宿主的业务上报流程。
+}
+let pending = try await store.pendingPurchaseSuccesses()
+
+// 发起购买时固定本次分类。页面跳转和权益处理继续依据原购买结果。
+let result = try await store.purchase(product: monthly, context: ["category": "first"])
+
+// 仅在业务服务确认后调用此方法。
+func acknowledge(event: QSPurchaseSuccess) async throws {
+    try await store.acknowledgePurchaseSuccess(transactionID: event.transactionID)
+}
+```
+
+- 在首次购买前注册观察并读取遗留事件。成功记录包含交易 ID、商品 ID、购买时间和原始上下文。上下文仅传简短业务字段，不要传入凭据、个人信息或交易签名。
+- 支付前原子保存关联信息。仅已验签、本人购买、原因为主动购买、令牌与商品匹配且交付生效的交易才进入成功队列。自动续费、家庭共享、普通恢复及无法关联的交易不会产生新成功记录。取消和明确失败时结束本次请求，待批准和待交付记录留待后续交易更新或重启补单。
+- 主动购买记录位于 Application Support，和 StoreKit 交易交付分开确认。请求记录无法写入时仍允许正常支付并发出存储诊断，此时无法可靠归属的交易不生成事件。业务端需按交易 ID 去重，确认失败时下次读取待处理结果再确认。
+
 ## 恢复与有效期
 
 仅在用户主动点击“恢复购买”时调用 `restorePurchases()`。该方法先执行 `AppStore.sync()` 再读取新快照。普通刷新无需同步账号。
@@ -154,6 +178,8 @@ func observeRenewals(
     }
 }
 ```
+
+从 1.0.2 起，新增事件携带 `originalTransactionID`，同一订阅链不同周期共享该标识。旧队列缺少此字段时解码为 nil，原事件 ID 和顺序保持不变。
 
 宿主需要持有返回的凭证，并按 `eventID` 幂等上报。默认将续订基线和待确认事件一起保存，注册监听时补发未确认事件。也可以通过 `try await QSPurchase.shared.pendingRenewalEvents()` 读取队列。上报失败时不要确认，稍后由宿主重试。设置 `enableRenewalEventPersistence: false` 后，仍会保存续订基线并实时通知，已有队列保留，新事件不入队。
 

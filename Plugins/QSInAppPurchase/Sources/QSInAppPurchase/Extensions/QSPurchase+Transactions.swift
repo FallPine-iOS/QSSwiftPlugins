@@ -99,6 +99,22 @@ extension QSPurchase {
                 if QSPurchaseStorage.markDelivered(fingerprint: fingerprint) {
                     transactionObservers.send(value: value)
                 }
+                // 与普通交易通知去重独立，补单仍可补齐中断时未持久化的成功记录。
+                do {
+                    let active: Bool
+                    if case .active = delivery { active = true } else { active = false }
+                    if let event = try await directStore.resolve(
+                        purchase: purchase, reason: transaction.reason,
+                        ownership: transaction.ownershipType, active: active
+                    ) {
+                        successObservers.send(value: event)
+                    }
+                } catch {
+                    diagnostics.send(value: .storageError(error.localizedDescription))
+                    waitingTransactions[transaction.id] = verification
+                    scheduleRetry()
+                    return delivery
+                }
                 // 上次可能在持久化指纹后异常退出，重复指纹也必须能走到这里。
                 await transaction.finish()
             }

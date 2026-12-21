@@ -11,12 +11,14 @@ public struct QSRenewalEvent: Codable, Equatable, Sendable {
         transactionID: UInt64,
         expirationDate: Date?,
         isFreeTrial: Bool?,
-        observedAt: Date = Date()
+        observedAt: Date = Date(),
+        originalTransactionID: UInt64? = nil
     ) {
         self.eventID = eventID
         self.kind = kind
         self.productID = productID
         self.transactionID = transactionID
+        self.originalTransactionID = originalTransactionID
         self.expirationDate = expirationDate
         self.isFreeTrial = isFreeTrial
         self.observedAt = observedAt
@@ -32,6 +34,8 @@ public struct QSRenewalEvent: Codable, Equatable, Sendable {
     public let productID: String
     /// 关联的交易 ID
     public let transactionID: UInt64
+    /// 订阅链标识。旧版本保存的事件未携带此字段。
+    public let originalTransactionID: UInt64?
     /// 本期到期时间
     public let expirationDate: Date?
     /// 是否属于免费试用；无优惠或非试用为 `false`，无法确认时为 `nil`

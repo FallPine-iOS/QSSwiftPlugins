@@ -34,7 +34,8 @@ struct QSRenewalLedger: Codable, Sendable {
                     productID: state.productID,
                     transactionID: state.transactionID,
                     expirationDate: state.expirationDate,
-                    isFreeTrial: state.isFreeTrial
+                    isFreeTrial: state.isFreeTrial,
+                    originalTransactionID: state.originalTransactionID
                 )
             }
         }

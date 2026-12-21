@@ -29,6 +29,22 @@ extension QSPurchase {
         transactionObservers.add(handler: handler)
     }
 
+    /// 仅通知使用 context 发起并核验成功的新交易。启动时另读 pendingPurchaseSuccesses 恢复未确认结果。
+    public func observePurchaseSuccess(handler: @escaping (QSPurchaseSuccess) -> Void) -> QSPurchaseObservation {
+        successObservers.add(handler: handler)
+    }
+
+    public func pendingPurchaseSuccesses() async throws -> [QSPurchaseSuccess] {
+        do { return try await directStore.pending() }
+        catch { throw QSPurchaseError.storageError(error.localizedDescription) }
+    }
+
+    /// 业务上报确认与 StoreKit 的交易交付相互独立。
+    public func acknowledgePurchaseSuccess(transactionID: UInt64) async throws {
+        do { try await directStore.acknowledge(transactionID: transactionID) }
+        catch { throw QSPurchaseError.storageError(error.localizedDescription) }
+    }
+
     public func observeRenewalState(
         deliverCurrent: Bool = true,
         handler: @escaping ([QSRenewalState]) -> Void

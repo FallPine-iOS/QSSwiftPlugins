@@ -80,6 +80,15 @@ public final class QSPurchase {
         try await purchase(productID: product.id, supplied: product, options: options)
     }
 
+    /// 主动购买入口。插件为每次请求独占一个 appAccountToken，业务上下文只保存在本机。
+    public func purchase(product: Product, context: [String: String]) async throws -> QSPurchaseResult {
+        try await purchase(productID: product.id, supplied: product, options: [], context: context)
+    }
+
+    public func purchase(productID: String, context: [String: String]) async throws -> QSPurchaseResult {
+        try await purchase(productID: productID, supplied: nil, options: [], context: context)
+    }
+
     /// 仅响应用户主动恢复的操作。取消账号验证时抛出 CancellationError，不触发后续扫描。
     public func restorePurchases() async throws -> QSRestoreResult {
         _ = try requireConfiguration()
@@ -125,7 +134,8 @@ public final class QSPurchase {
     private func purchase(
         productID: String,
         supplied: Product?,
-        options: Set<Product.PurchaseOption>
+        options: Set<Product.PurchaseOption>,
+        context: [String: String]? = nil
     ) async throws -> QSPurchaseResult {
         try gate.begin(productID: productID, configuration: requireConfiguration())
         defer { gate.end() }
@@ -138,11 +148,26 @@ public final class QSPurchase {
             }
             product = fetched
         }
-        try gate.validate(productType: product.type, configuration: requireConfiguration())
+        var purchaseOptions = options
+        var token: UUID?
+        if let context {
+            try gate.validate(productType: product.type, configuration: requireConfiguration())
+            do {
+                let id = try await directStore.begin(productID: productID, context: context)
+                token = id
+                purchaseOptions.insert(.appAccountToken(id))
+            } catch {
+                // 本地记录异常不阻断系统购买，也不根据商品和时间猜测交易归属。
+                diagnostics.send(value: .storageError(error.localizedDescription))
+            }
+        }
         let result: Product.PurchaseResult
         do {
-            result = try await product.purchase(options: options)
+            try gate.validate(productType: product.type, configuration: requireConfiguration())
+            result = try await product.purchase(options: purchaseOptions)
         } catch {
+            await cancelDirectPurchase(token: token)
+            if let error = error as? QSPurchaseError { throw error }
             if QSPurchaseError.isCancellation(error) { return .userCancelled }
             throw QSPurchaseError.storeKitError(error.localizedDescription)
         }
@@ -164,10 +189,18 @@ public final class QSPurchase {
             case let .waiting(transaction): return .pendingDelivery(transaction)
             case let .ended(transaction): throw QSPurchaseError.noLongerEntitled(productID: transaction.productID)
             }
-        case .userCancelled: return .userCancelled
+        case .userCancelled:
+            await cancelDirectPurchase(token: token)
+            return .userCancelled
         case .pending: return .pending
         @unknown default: return .pending
         }
+    }
+
+    private func cancelDirectPurchase(token: UUID?) async {
+        guard let token else { return }
+        do { try await directStore.cancel(token: token) }
+        catch { diagnostics.send(value: .storageError(error.localizedDescription)) }
     }
 
     /// Properties
@@ -192,6 +225,9 @@ public final class QSPurchase {
     private var isRestoring = false
 
     let storage = QSPurchaseStorage()
+    let directStore = QSDirectPurchaseStore(directory: URL.applicationSupportDirectory
+        .appendingPathComponent("QSInAppPurchase", isDirectory: true))
+    let successObservers = QSPurchaseObservers<QSPurchaseSuccess>()
     let vipObservers = QSPurchaseObservers<QSVipState>()
     let transactionObservers = QSPurchaseObservers<QSPurchaseTransaction>()
     let renewalObservers = QSPurchaseObservers<[QSRenewalState]>()
