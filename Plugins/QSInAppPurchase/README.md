@@ -12,7 +12,7 @@
 本地开发时，在 Xcode 的 **File → Add Package Dependencies → Add Local** 中选择包含本文件的目录，向应用目标添加 `QSInAppPurchase` 产品。远程安装时使用 `https://github.com/FallPine-iOS/QSInAppPurchase-SPM.git`，选择已发布的版本。若宿主使用 Package.swift，分别将以下声明放入包依赖和目标依赖中。
 
 ```swift
-.package(url: "https://github.com/FallPine-iOS/QSInAppPurchase-SPM.git", from: "1.0.2")
+.package(url: "https://github.com/FallPine-iOS/QSInAppPurchase-SPM.git", from: "1.0.3")
 .product(name: "QSInAppPurchase", package: "QSInAppPurchase-SPM")
 ```
 
@@ -185,11 +185,15 @@ func observeRenewals(
 
 ## 价格展示
 
+从 `1.0.3` 起，提供 `QSSubscriptionPeriod` 统一表示归一化后的订阅周期与免费试用周期（将 7 的倍数天统一换算为周，例如 `7 天 → 1 周`、`14 天 → 2 周`；试用周期会先合并 `periodCount` 再归一化）。
+
 | Product 扩展 | 含义 |
 | --- | --- |
 | `await product.isFreeTrial` | 当前用户是否有资格享受免费试用 |
-| `trialPeriodValue`、`trialPeriodUnit` | 免费试用周期，付费优惠返回 nil |
-| `subscriptionPeriodValue`、`subscriptionPeriodUnit` | 标准订阅周期 |
+| `normalizedTrialPeriod` | 归一化后的免费试用周期（`QSSubscriptionPeriod?`，合并 `periodCount`；付费优惠或无效周期返回 nil） |
+| `normalizedSubscriptionPeriod` | 归一化后的标准订阅周期（`QSSubscriptionPeriod?`） |
+| `trialPeriodValue`、`trialPeriodUnit` | 免费试用周期数值与单位（读取 `normalizedTrialPeriod`，付费优惠返回 nil） |
+| `subscriptionPeriodValue`、`subscriptionPeriodUnit` | 标准订阅周期数值与单位（读取 `normalizedSubscriptionPeriod`） |
 | `currencyPrice`、`discountCurrencyPrice`、`paymentMode` | 本地化原价、配置的首期优惠价、优惠支付方式 |
 | `discountRate` | 按周期折算的节省百分比，支持分期和预付优惠 |
 | `weekAveragePrice` | 周均价，按每年 52 周、每月 52/12 周折算 |

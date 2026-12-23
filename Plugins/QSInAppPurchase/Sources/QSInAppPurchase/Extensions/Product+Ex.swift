@@ -5,13 +5,6 @@ import StoreKit
 public extension Product {
     /// Custom Funcs
 
-    private func normalizedPeriod(period: Product.SubscriptionPeriod) -> (value: Int, unit: Product.SubscriptionPeriod.Unit) {
-        if period.unit == .day, period.value > 0, period.value % 7 == 0 {
-            return (period.value / 7, .week)
-        }
-        return (period.value, period.unit)
-    }
-
     private func periodInWeeks(period: Product.SubscriptionPeriod) -> Decimal? {
         guard period.value > 0 else { return nil }
         let count = Decimal(period.value)
@@ -62,28 +55,41 @@ public extension Product {
         subscription?.introductoryOffer?.paymentMode
     }
 
-    /// 试用周期数值（7 的倍数天会归一为周）
-    var trialPeriodValue: Int? {
-        guard paymentMode == .freeTrial, let period = subscription?.introductoryOffer?.period else { return nil }
-        return normalizedPeriod(period: period).value
+    /// 归一化后的免费试用周期（仅免费试用有效，合并 `periodCount` 并将 7 的倍数天归一为周）
+    var normalizedTrialPeriod: QSSubscriptionPeriod? {
+        guard let offer = subscription?.introductoryOffer,
+              offer.paymentMode == .freeTrial,
+              offer.period.value > 0,
+              offer.periodCount > 0 else {
+            return nil
+        }
+        return QSSubscriptionPeriod(offer.period, periodCount: offer.periodCount)
     }
 
-    /// 试用周期单位（7 的倍数天会归一为周）
+    /// 归一化后的订阅周期（将 7 的倍数天归一为周）
+    var normalizedSubscriptionPeriod: QSSubscriptionPeriod? {
+        guard let period = subscription?.subscriptionPeriod, period.value > 0 else { return nil }
+        return QSSubscriptionPeriod(period)
+    }
+
+    /// 试用周期数值（合并 `periodCount`，7 的倍数天会归一为周）
+    var trialPeriodValue: Int? {
+        normalizedTrialPeriod?.value
+    }
+
+    /// 试用周期单位（合并 `periodCount`，7 的倍数天会归一为周）
     var trialPeriodUnit: Product.SubscriptionPeriod.Unit? {
-        guard paymentMode == .freeTrial, let period = subscription?.introductoryOffer?.period else { return nil }
-        return normalizedPeriod(period: period).unit
+        normalizedTrialPeriod?.unit
     }
 
     /// 订阅周期数值（7 的倍数天会归一为周）
     var subscriptionPeriodValue: Int? {
-        guard let period = subscription?.subscriptionPeriod else { return nil }
-        return normalizedPeriod(period: period).value
+        normalizedSubscriptionPeriod?.value
     }
 
     /// 订阅周期单位（7 的倍数天会归一为周）
     var subscriptionPeriodUnit: Product.SubscriptionPeriod.Unit? {
-        guard let period = subscription?.subscriptionPeriod else { return nil }
-        return normalizedPeriod(period: period).unit
+        normalizedSubscriptionPeriod?.unit
     }
 
     /// 本地化原价展示字符串（直接使用 StoreKit 2 原生 `displayPrice`）
