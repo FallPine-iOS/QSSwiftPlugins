@@ -2,7 +2,7 @@ import XCTest
 @testable import QSEventAnalytics
 
 final class EventRouterTests: XCTestCase {
-    func testPreInitializationSnapshotsAndSession() async {
+    func testPreInitializationSnapshotsAndSessionAndAppVersion() async {
         let router = EventRouter(journal: makeJournal())
         var stream = router.commands.makeAsyncIterator()
         let original = router.sessionId
@@ -12,33 +12,103 @@ final class EventRouterTests: XCTestCase {
         router.configure(config: DeliveryConfiguration(api: nil, firebase: .waiting), systemVersion: "OS")
         router.add(code: "click_save", name: "保存", type: .click, belongPage: nil, timestamp: 456,
                    extra: nil)
+        router.add(code: "click_custom_ver", name: "自定义版本", type: .click, belongPage: nil, timestamp: 789,
+                   extra: ["app_version": "9.9.9"])
         guard case .submit(let first, _) = await stream.next(), case .configure(let config, _) = await stream.next(),
-              case .submit(let next, _) = await stream.next() else { return XCTFail() }
+              case .submit(let next, _) = await stream.next(),
+              case .submit(let custom, _) = await stream.next() else { return XCTFail() }
         XCTAssertEqual(config.firebase, .waiting)
         XCTAssertEqual(first.event.timestamp, 123)
         XCTAssertEqual(first.event.extra?["event_id"], .string(first.id.uuidString))
+        XCTAssertEqual(first.event.extra?["app_version"], .string(first.appVersion))
         XCTAssertNotEqual(first.id, next.id)
         XCTAssertEqual(first.event.sessionId, original)
         XCTAssertNotEqual(original, next.event.sessionId)
         XCTAssertEqual(next.event.sessionId, router.sessionId)
+        XCTAssertEqual(next.event.extra?["app_version"], .string(next.appVersion))
+        XCTAssertEqual(custom.event.extra?["app_version"], "9.9.9")
     }
 
-    func testManualPageExitAndAutomaticExit() async {
+    func testManualPageExitAndAutomaticExitRules() async {
         let router = EventRouter(journal: makeJournal())
         var stream = router.commands.makeAsyncIterator()
-        for (code, type) in [("page_in_home", QSApiEventType.pageIn), ("page_out_home", .pageOut),
-                             ("page_in_works", .pageIn), ("page_in_detail", .pageIn)] {
-            router.add(code: code, name: "页面", type: type, belongPage: nil, timestamp: nil,
-                       extra: nil, pageInstanceId: String(code.split(separator: "_").last!))
-        }
+        let api = QSApiConfig(api: "https://example.invalid", parameterNameModel: ExampleEvent.names())
+        router.configure(config: DeliveryConfiguration(api: api, firebase: .ready), systemVersion: "os")
+        guard case .configure = await stream.next() else { return XCTFail() }
+
+        router.add(code: "home", name: "首页", type: .pageIn, belongPage: nil, timestamp: 1000,
+                   extra: nil, pageInstanceId: "home")
+        router.add(code: "home", name: "首页", type: .pageOut, belongPage: nil, timestamp: 2000,
+                   extra: nil, pageInstanceId: "home")
+        router.add(code: "works", name: "作品", type: .pageIn, belongPage: nil, timestamp: 3000,
+                   extra: nil, pageInstanceId: "works")
+        router.add(code: "detail", name: "详情", type: .pageIn, belongPage: nil, timestamp: 4000,
+                   extra: nil, pageInstanceId: "detail")
+
         var ids = Set<UUID>()
-        for expected in ["page_in_home", "page_out_home", "page_in_works", "page_out_works", "page_in_detail"] {
-            guard case .submit(let record, _) = await stream.next() else { return XCTFail() }
-            XCTAssertEqual(record.event.code, expected)
+        let expected: [(code: String, type: QSApiEventType, ts: Int64, targets: DeliveryTargets, apiOnly: Bool?)] = [
+            ("home", .pageIn, 1000, [.api, .firebase], nil),
+            ("home", .pageOut, 2000, [.api, .firebase], nil),
+            ("works", .pageIn, 3000, [.api, .firebase], nil),
+            ("works", .pageOut, 3999, .api, true),
+            ("detail", .pageIn, 4000, [.api, .firebase], nil)
+        ]
+        for item in expected {
+            guard case .submit(let record, let targets) = await stream.next() else { return XCTFail() }
+            XCTAssertEqual(record.event.code, item.code)
+            XCTAssertEqual(record.event.type, item.type)
+            XCTAssertEqual(record.event.timestamp, item.ts)
+            XCTAssertEqual(targets, item.targets)
+            XCTAssertEqual(record.apiOnly, item.apiOnly)
+            XCTAssertEqual(record.event.extra?["app_version"], .string(record.appVersion))
             XCTAssertTrue(ids.insert(record.id).inserted)
             if record.event.type == .pageOut { XCTAssertNotNil(record.event.extra?["duration_ms"]) }
         }
         XCTAssertEqual(router.currentPage?.code, "detail")
+    }
+
+    func testAutomaticPageOutSkippedInFirebaseOnlyModeAndUnboundResolution() async throws {
+        let journal = makeJournal()
+        let router = EventRouter(journal: journal)
+        var stream = router.commands.makeAsyncIterator()
+
+        // 1. Firebase-only 模式下：自动 pageOut 不发送，显式 pageOut 照常发 Firebase
+        router.configure(config: DeliveryConfiguration(api: nil, firebase: .waiting), systemVersion: "os")
+        guard case .configure = await stream.next() else { return XCTFail() }
+        router.navigate(action: .push(QSPageData(pageInstanceId: "a", code: "home", name: "首页")), timestamp: 100)
+        router.navigate(action: .push(QSPageData(pageInstanceId: "b", code: "detail", name: "详情")), timestamp: 200)
+        router.navigate(action: .exit("b"), timestamp: 300)
+
+        guard case .submit(let first, let t1) = await stream.next(),
+              case .submit(let second, let t2) = await stream.next(),
+              case .submit(let third, let t3) = await stream.next() else { return XCTFail() }
+        XCTAssertTrue((first.event.code, first.event.type, t1) == ("home", .pageIn, .firebase))
+        XCTAssertTrue((second.event.code, second.event.type, t2) == ("detail", .pageIn, .firebase))
+        XCTAssertTrue((third.event.code, third.event.type, t3) == ("detail", .pageOut, .firebase))
+
+        // 2. 初始化前暂存的自动 pageOut，在仅初始化 Firebase 时不绑定 Firebase 渠道
+        let preJournal = makeJournal()
+        let preRouter = EventRouter(journal: preJournal)
+        let manager = AnalyticsManager(journal: preJournal)
+        var preStream = preRouter.commands.makeAsyncIterator()
+        preRouter.navigate(action: .push(QSPageData(pageInstanceId: "1", code: "home", name: "首页")), timestamp: 100)
+        preRouter.navigate(action: .push(QSPageData(pageInstanceId: "2", code: "detail", name: "详情")), timestamp: 200)
+        for _ in 0..<3 {
+            guard let command = await preStream.next() else { return XCTFail() }
+            await manager.handle(command: command)
+        }
+        try await manager.configure(config: DeliveryConfiguration(api: nil, firebase: .waiting))
+        let db = try EventDatabase.open(directory: preJournal.directory)
+        let pendingFirebase = try db.pending(at: 0, target: .firebase)
+        XCTAssertEqual(pendingFirebase.map(\.record.event.code), ["home", "detail"])
+        XCTAssertEqual(pendingFirebase.map(\.record.event.type), [.pageIn, .pageIn])
+    }
+
+    func testFortyCharPageCodeIsAccepted() {
+        let code40 = String(repeating: "a", count: 40)
+        let code41 = String(repeating: "a", count: 41)
+        XCTAssertTrue(QSPageData(pageInstanceId: "1", code: code40, name: "长页面").isValid)
+        XCTAssertFalse(QSPageData(pageInstanceId: "2", code: code41, name: "超长页面").isValid)
     }
 
     func testConcurrentSubmission() async {
@@ -86,27 +156,6 @@ final class EventRouterTests: XCTestCase {
         XCTAssertEqual(last.event.code, "click_save")
     }
 
-    func testCommonParametersAreFreshAndNeverRetainedInPageStack() async {
-        let router = EventRouter(journal: makeJournal())
-        var stream = router.commands.makeAsyncIterator()
-        let home = QSPageData(pageInstanceId: "a", code: "home", name: "首页",
-                              extra: ["entry_source": "ad", "is_vip": false])
-        router.setCommonParameters { ["is_vip": false] }
-        router.navigate(action: .push(home))
-        XCTAssertNil(router.currentPage?.extra?["is_vip"])
-        router.navigate(action: .push(QSPageData(pageInstanceId: "b", code: "pay", name: "购买")))
-        router.setCommonParameters { ["is_vip": true] }
-        router.navigate(action: .back(current: "b", target: nil))
-        for expected in [false, false, false, true, true] {
-            guard case .submit(let row, _) = await stream.next() else { return XCTFail() }
-            XCTAssertEqual(row.event.extra?["is_vip"], .bool(expected))
-            if row.event.code == "page_in_home" {
-                XCTAssertEqual(row.event.extra?["entry_source"], "ad")
-            }
-        }
-        XCTAssertNil(router.currentPage?.extra?["is_vip"])
-    }
-
     func testReconfigureInvalidatesOnlyChangedChannelAndStopInvalidatesBoth() async {
         let router = EventRouter(journal: makeJournal())
         var stream = router.commands.makeAsyncIterator()
@@ -123,153 +172,34 @@ final class EventRouterTests: XCTestCase {
         XCTAssertFalse(next.firebaseVersion.isActive)
     }
 
-    func testNoCallbacksForRejectedOperationsAndOneSnapshotPerTransition() async {
-        let router = EventRouter(journal: makeJournal())
-        let counter = Counter()
-        router.setCommonParameters { ["ordinal": .integer(counter.next())] }
-        let home = QSPageData(pageInstanceId: "1", code: "home", name: "首页")
-        let works = QSPageData(pageInstanceId: "2", code: "works", name: "作品")
-        router.navigate(action: .tab(home, reset: false))
-        router.navigate(action: .tab(home, reset: false))
-        router.navigate(action: .back(current: "other", target: nil))
-        router.navigate(action: .tab(works, reset: false))
-        router.navigate(action: .resetTab(code: "home", newRootId: nil))
-        router.navigate(action: .exit("invalid"))
-        router.add(code: "app_launch", name: "错配", type: .click, belongPage: nil, timestamp: nil, extra: nil)
-        router.add(code: "app_other", name: "错配", type: .appLaunch, belongPage: nil, timestamp: nil, extra: nil)
-        router.add(code: "app_launch", name: " ", type: .appLaunch, belongPage: nil, timestamp: nil, extra: nil)
-        for _ in 0..<2 {
-            router.add(code: "app_launch", name: "冷启动", type: .appLaunch, belongPage: nil, timestamp: nil, extra: nil)
-        }
-        XCTAssertEqual(counter.value, 3)
-        var stream = router.commands.makeAsyncIterator()
-        router.configure(config: DeliveryConfiguration(api: nil, firebase: .ready), systemVersion: "os")
-        var values = [QSEventValue]()
-        while case .submit(let row, _) = await stream.next() {
-            if let value = row.event.extra?["ordinal"] { values.append(value) }
-        }
-        XCTAssertEqual(values, [1, 2, 2, 3])
-    }
-
-    func testLateCommonValuesOverrideHistoryAndProtectManagedFields() async {
-        let router = EventRouter(journal: makeJournal())
-        let home = QSPageData(pageInstanceId: "a", code: "home", name: "首页", extra: ["is_vip": false])
-        router.navigate(action: .push(home))
-        router.setCommonParameters { ["is_vip": true, "event_id": "wrong", "session_id": "wrong", "duration_ms": -1] }
-        router.add(code: "click_save", name: "保存", type: .click, belongPage: nil, timestamp: nil, extra: ["is_vip": false])
-        router.navigate(action: .push(QSPageData(pageInstanceId: "b", code: "pay", name: "购买")))
-        router.navigate(action: .back(current: "b", target: nil))
-        XCTAssertNil(router.currentPage?.extra?["is_vip"])
-        router.setCommonParameters(provider: nil)
-        router.navigate(action: .exit("a"))
-        var stream = router.commands.makeAsyncIterator()
-        _ = await stream.next()
-        for _ in 0..<5 {
-            guard case .submit(let row, _) = await stream.next() else { return XCTFail() }
-            XCTAssertEqual(row.event.extra?["is_vip"], true)
-            XCTAssertEqual(row.event.extra?["event_id"], .string(row.id.uuidString))
-            XCTAssertNil(row.event.extra?["session_id"])
-            if row.event.type == .pageOut { XCTAssertNotEqual(row.event.extra?["duration_ms"], -1) }
-        }
-        guard case .submit(let last, _) = await stream.next() else { return XCTFail() }
-        XCTAssertNil(last.event.extra?["is_vip"])
-    }
-
-    func testInFlightEventRetainsSessionAndOriginalIgnoreList() async {
-        let router = EventRouter(journal: makeJournal())
-        var commands = router.commands.makeAsyncIterator()
-        let original = router.sessionId
-        let api = QSApiConfig(api: "https://old.invalid", parameterNameModel: ExampleEvent.names(),
-                              ignoreFailedEventCodes: ["click_save"])
-        let updated = QSApiConfig(api: api.api, parameterNameModel: api.parameterNameModel)
-        router.configure(config: .init(api: api, firebase: .disabled), systemVersion: "original")
-        router.setCommonParameters { [weak router] in
-            router?.updateSessionId()
-            router?.configure(config: .init(api: updated, firebase: .ready), systemVersion: "next")
-            return ["is_vip": false]
-        }
-        router.add(code: "click_save", name: "保存", type: .click, belongPage: "home", timestamp: 321, extra: nil)
-        _ = await commands.next()
-        _ = await commands.next()
-        guard case .submit(let row, let targets) = await commands.next() else { return XCTFail() }
-        XCTAssertEqual(targets, .api)
-        XCTAssertEqual(row.systemVersion, "original")
-        XCTAssertEqual(row.event.timestamp, 321)
-        XCTAssertEqual(row.event.sessionId, original)
-        XCTAssertNotEqual(original, router.sessionId)
-        XCTAssertEqual(row.ignoreFailure, true)
-        XCTAssertEqual(row.event.extra?["event_id"], .string(row.id.uuidString))
-    }
-
-    func testChangedDestinationDropsOnlyOldAPIAndStopDropsEverything() async {
-        let router = EventRouter(journal: makeJournal())
-        var commands = router.commands.makeAsyncIterator()
-        let old = QSApiConfig(api: "https://old.invalid", parameterNameModel: ExampleEvent.names())
-        let new = QSApiConfig(api: "https://new.invalid", parameterNameModel: ExampleEvent.names())
-        router.configure(config: .init(api: old, firebase: .ready), systemVersion: "before")
-        router.setCommonParameters { [weak router] in
-            router?.configure(config: .init(api: new, firebase: .ready), systemVersion: "after")
-            return [:]
-        }
-        router.add(code: "click_save", name: "保存", type: .click, belongPage: nil, timestamp: nil, extra: nil)
-        router.setCommonParameters { [weak router] in router?.stop(); return [:] }
-        router.add(code: "click_stop", name: "停止", type: .click, belongPage: nil, timestamp: nil, extra: nil)
-        router.configure(config: .init(api: new, firebase: .ready), systemVersion: "end")
-        _ = await commands.next()
-        _ = await commands.next()
-        guard case .submit(let row, let targets) = await commands.next(),
-              case .stop = await commands.next(), case .configure = await commands.next() else { return XCTFail() }
-        XCTAssertEqual(targets, .firebase)
-        XCTAssertNil(row.api)
-        XCTAssertEqual(row.event.code, "click_save")
-    }
-
     func testInvalidFieldsDoNotBreakNavigationOrOverrideSource() async {
         let router = EventRouter(journal: makeJournal())
         var commands = router.commands.makeAsyncIterator()
-        router.setCommonParameters {
-            ["source_page": "dynamic", "is_vip": true, "price": .double(.nan), "   ": "bad"]
-        }
         router.navigate(action: .push(.init(pageInstanceId: "a", code: "home", name: "首页",
-                                          extra: ["price": 12, "source_page": "static", "level": 2])))
+                                          extra: ["price": .double(.nan), "   ": "bad", "source_page": "static", "level": 2])),
+                        timestamp: 100)
         router.navigate(action: .push(.init(pageInstanceId: "b", code: "detail", name: "详情",
-                                          extra: ["bad": .double(.infinity), "is_vip": false])))
-        router.navigate(action: .back(current: "b", target: nil))
-        router.add(code: "click_save", name: "保存", type: .click, belongPage: nil, timestamp: nil,
+                                          extra: ["bad": .double(.infinity), "is_vip": false])),
+                        timestamp: 200)
+        router.navigate(action: .back(current: "b", target: nil), timestamp: 300)
+        router.add(code: "click_save", name: "保存", type: .click, belongPage: nil, timestamp: 400,
                    extra: ["": 2, "bad": .double(-.infinity)])
         router.configure(config: .init(api: nil, firebase: .waiting), systemVersion: "end")
         var events: [QSApiEventModel] = []
         while case .submit(let row, _) = await commands.next() { events.append(row.event) }
-        XCTAssertEqual(events.map(\.code), ["page_in_home", "page_out_home", "page_in_detail",
-                                          "page_out_detail", "page_in_home", "click_save"])
+        XCTAssertEqual(events.map(\.code), ["home", "home", "detail", "detail", "home", "click_save"])
+        XCTAssertEqual(events.map(\.type), [.pageIn, .pageOut, .pageIn, .pageOut, .pageIn, .click])
+        XCTAssertEqual(events.map(\.timestamp), [100, 199, 200, 299, 300, 400])
         guard events.count == 6 else { return }
         for event in events {
             for key in ["price", "bad", "   ", ""] { XCTAssertNil(event.extra?[key]) }
-            XCTAssertEqual(event.extra?["is_vip"], true)
+            XCTAssertNotNil(event.extra?["app_version"])
         }
         XCTAssertEqual(events[0].extra?["level"], 2)
-        XCTAssertEqual(events[0].extra?["source_page"], "dynamic")
+        XCTAssertEqual(events[0].extra?["source_page"], "static")
         XCTAssertEqual(events[2].extra?["source_page"], "home")
         XCTAssertEqual(events[4].extra?["source_page"], "detail")
         XCTAssertEqual(events[5].belongPage, "home")
-    }
-
-    func testProviderResetRestoresExplicitValuesButNotPageHistory() async {
-        let router = EventRouter(journal: makeJournal())
-        var stream = router.commands.makeAsyncIterator()
-        router.setCommonParameters { ["flag": true] }
-        router.navigate(action: .push(.init(pageInstanceId: "h", code: "home", name: "首页", extra: ["flag": false])))
-        router.setCommonParameters(provider: nil)
-        router.add(code: "click_save", name: "保存", type: .click, belongPage: nil, timestamp: nil, extra: ["flag": false])
-        router.navigate(action: .exit("h"))
-        router.setCommonParameters { ["flag": false] }
-        router.add(code: "click_old", name: "旧", type: .click, belongPage: nil, timestamp: nil, extra: nil)
-        router.setCommonParameters { ["level": 1] }
-        router.add(code: "click_new", name: "新", type: .click, belongPage: nil, timestamp: nil, extra: ["flag": true])
-        for expected: QSEventValue? in [true, false, nil, false, true] {
-            guard case .submit(let row, _) = await stream.next() else { return XCTFail() }
-            XCTAssertEqual(row.event.extra?["flag"], expected)
-        }
     }
 
     private func makeJournal() -> CleanupJournal {
@@ -279,13 +209,6 @@ final class EventRouterTests: XCTestCase {
             try? FileManager.default.removeItem(at: directory)
         }
         return CleanupJournal(directory: directory)
-    }
-
-    private final class Counter: @unchecked Sendable {
-        private let lock = NSLock()
-        private var count = 0
-        var value: Int { lock.withLock { count } }
-        func next() -> Int { lock.withLock { count += 1; return count } }
     }
 
     #if os(iOS) || os(macOS) || os(tvOS)

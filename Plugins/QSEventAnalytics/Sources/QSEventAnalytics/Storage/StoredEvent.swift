@@ -41,4 +41,5 @@ struct StoredEvent: Codable, Sendable {
     var body: Data?
     var ignoreFailure: Bool?
     var reliableID: String?
+    var apiOnly: Bool?
 }

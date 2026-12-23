@@ -22,7 +22,7 @@ public struct QSPageData: Sendable {
 
     var isValid: Bool {
         !pageInstanceId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-            QSApiEventModel.validCode(code: "page_out_" + code) && !code.isEmpty &&
+            QSApiEventModel.validCode(code: code) &&
             !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
             extra?.values.allSatisfy(\.isValid) != false
     }

@@ -2,13 +2,11 @@ import Foundation
 import QSDeviceInfo
 
 public enum QSEventAnalytics {
-    public typealias CommonParameters = @Sendable () -> [String: QSEventValue]
-
     /// Custom Funcs
 
     /// 等待必要清理和渠道就绪，不等待历史事件发送完成。
     @MainActor
-    public static func initialize(category: QSEventCategory, commonParameters: CommonParameters? = nil) async throws {
+    public static func initialize(category: QSEventCategory) async throws {
         initialization?.cancel()
         initialization = nil
         var api: QSApiConfig?
@@ -59,7 +57,7 @@ public enum QSEventAnalytics {
             }
         }
         #endif
-        try await configure(api: api, firebase: firebase, commonParameters: commonParameters)
+        try await configure(api: api, firebase: firebase)
         if api == nil, firebase != .ready, let failure { throw failure }
     }
 
@@ -80,12 +78,11 @@ public enum QSEventAnalytics {
     #endif
 
     @MainActor
-    private static func configure(api: QSApiConfig?, firebase: DeliveryConfiguration.FirebaseState,
-                                  commonParameters: CommonParameters? = nil) async throws {
+    private static func configure(api: QSApiConfig?, firebase: DeliveryConfiguration.FirebaseState) async throws {
         let config = DeliveryConfiguration(api: api, firebase: firebase)
         try await withCheckedThrowingContinuation { continuation in
             router.configure(config: config, systemVersion: QSDeviceInfo.getDeviceOSVersion(),
-                             commonParameters: commonParameters, readiness: continuation)
+                             readiness: continuation)
         }
         guard router.isCurrent(configurationId: config.id) else { throw QSEventAnalyticsError.configurationSuperseded }
     }
@@ -96,10 +93,6 @@ public enum QSEventAnalytics {
         initialization?.cancel()
         initialization = nil
         router.stop()
-    }
-
-    public static func setCommonParameters(provider: CommonParameters?) {
-        router.setCommonParameters(provider: provider)
     }
 
     public static func addEvent(

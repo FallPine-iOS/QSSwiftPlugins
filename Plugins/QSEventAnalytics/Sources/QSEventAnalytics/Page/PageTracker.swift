@@ -17,23 +17,11 @@ struct PageTracker {
         background = wasBackground
     }
 
-    /// 回调晚于页面注册时，一并清除历史页面中首次识别出的动态值。
-    mutating func removeDynamicValues(keys: Set<String>) {
-        func cleaned(page: QSPageData) -> QSPageData {
-            var result = page
-            result.extra = page.extra?.filter { !keys.contains($0.key) }
-            return result
-        }
-        current = current.map(cleaned)
-        roots = roots.mapValues(cleaned)
-        stacks = stacks.mapValues { $0.map(cleaned) }
-    }
-
     mutating func transition(
-        action: PageAction, now: TimeInterval, dynamicKeys: Set<String> = []
+        action: PageAction, now: TimeInterval
     ) -> (exit: QSPageData?, enter: QSPageData?) {
         let previous = current
-        guard apply(action: action.excluding(keys: dynamicKeys)) else { return (nil, nil) }
+        guard apply(action: action) else { return (nil, nil) }
         let next: QSPageData?
         if case .exit = action { next = nil } else { next = stacks[active]?.last }
         guard previous?.pageInstanceId != next?.pageInstanceId else { return (nil, nil) }

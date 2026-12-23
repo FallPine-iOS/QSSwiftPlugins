@@ -2,6 +2,15 @@
 
 原生 Swift 事件埋点库。普通埋点使用 `addEvent`，API 和 Firebase 可单独启用，也可同时启用。1.0.3 新增 `addReliableEvent`、分组顺序上报和 API 回执查询。1.0.4 新增 API 打点结果日志，支持按事件编码和名称排查失败原因。
 
+## 从 1.0.4 升级到 1.0.5
+
+**1.0.5 包含不兼容的接口变更。** 使用公共参数回调的项目请先迁移，暂未迁移时可将依赖固定在 1.0.4。
+
+- 移除 `CommonParameters`、`setCommonParameters(provider:)` 和初始化时的 `commonParameters` 参数。改用 `try await QSEventAnalytics.initialize(category:)`，业务参数在提交时通过 `extra` 传入。
+- API 和 Firebase 对缺失的 `app_version` 自动补齐。Firebase 会收到符合规则的扩展参数，不包含 `event_id`。升级前请核对授权范围并在业务层完成脱敏。
+- 页面进出使用原始页面编码。导航自动生成的离开事件只发往 API，时间戳比进入事件早 1 毫秒。显式离开仍按启用的渠道派发。依赖原页面前缀的报表需要同步调整。
+- 新增 `.appOut` 和 `.error`。请核对事件类型表中的中文名称、后台类型码及宿主的枚举分支。
+
 ## 从 1.0.1 及更早版本升级到 1.0.2
 
 **1.0.2 包含不兼容的接口变更。** 尚未迁移调用方的项目可先将版本固定在 1.0.1。
@@ -10,7 +19,7 @@
 
 ## 接入
 
-在 Xcode 的 **File → Add Package Dependencies → Add Local** 选择 `Plugins/QSEventAnalytics`，给 App target 添加同名产品。在 QSSwiftPlugins 中会使用相邻的 QSDeviceInfo 源码。远程接入时，在 Xcode 添加 `https://github.com/FallPine-iOS/QSEventAnalytics-SPM.git`，选择 1.0.4。当前包要求 QSDeviceInfo-SPM 1.0.3 及以上兼容版本。用户标识和单次事件标识分别存放，不能互换。
+在 Xcode 的 **File → Add Package Dependencies → Add Local** 选择 `Plugins/QSEventAnalytics`，给 App target 添加同名产品。在 QSSwiftPlugins 中会使用相邻的 QSDeviceInfo 源码。远程接入时，在 Xcode 添加 `https://github.com/FallPine-iOS/QSEventAnalytics-SPM.git`，选择 1.0.5。当前包要求 QSDeviceInfo-SPM 1.0.3 及以上兼容版本。用户标识和单次事件标识分别存放，不能互换。
 
 | 平台 | 清单最低版本 | 支持模式 |
 | --- | --- | --- |
@@ -56,22 +65,9 @@ func configureEvents(launchTime: Int64) async throws {
 - 初次配置前提交的普通事件先异步写入 SQLite。初始化后按原顺序派发。API 初始化仅校验本地配置，Firebase 配置文件暂不可读等临时或未知异常会在 5、10、30、60、120 秒后重试。耗尽次数后保留待发记录。显式初始化会取消旧的初始化重试任务。
 - 每次进程首次使用时自动生成 `sessionId`。调用 `QSEventAnalytics.updateSessionId()` 更新会话，读取 `QSEventAnalytics.sessionId` 获取当前值。前后台切换和重复初始化不更新会话。跨会话任务使用结果发生时的会话，补报保持原会话。
 
-## 公共参数及停止采集
+## 停止采集
 
-可在首次打点前使用 `setCommonParameters(provider:)`，也可给 `initialize(category:commonParameters:)` 传入回调。初始化未传回调时沿用预先注册的回调。
-
-```swift
-func registerParameters(isVIP: @escaping @Sendable () -> Bool?) {
-    QSEventAnalytics.setCommonParameters {
-        guard let value = isVIP() else { return [:] }
-        return ["is_vip": .bool(value)]
-    }
-}
-```
-
-回调在打点调用线程同步取值，需轻量、线程安全，避免发起网络请求、执行耗时操作或在回调内再次打点。只通过该回调提供会员状态等动态字段。按插件实际生成的有效值、当前回调值、本次显式参数、历史页面参数的优先级合并。插件独占事件及会话标识，并计算页面耗时。任务耗时可由业务层传入。实际推导的直接来源优先，否则 `source_page` 正常合并。已识别的动态字段缺失或非法时不恢复过期值。解除或替换回调会重置已识别字段，允许新提交使用同名参数，不恢复已删除的历史值。普通有效事件读取一次，同一次导航的离开与进入共用一次快照，事件 ID 和页面信息仍各自独立。重复页面通知、无效操作、无事件的导航、初始化暂存恢复及补报不调用回调。可靠事件在入库时去重，宿主主动重复提交仍会读取公共参数。使用 `setCommonParameters(provider: nil)` 解除注册。
-
-用户撤销授权时在主线程调用 `QSEventAnalytics.stop()`。插件立即拒绝新打点，清空页面及计时，解除参数回调，作废旧渠道版本，后台停止网络监听、定时器和重试任务，清理 SQLite 并尽可能取消在途请求。已送达的请求或已经提交给 SDK 的事件无法撤回。宿主负责保存授权选择并管理 SDK 自身的采集。重新获得授权后显式初始化并重新注册公共参数。停止和重新初始化不会重置本进程的启动防重标记。
+用户撤销授权时在主线程调用 `QSEventAnalytics.stop()`。插件立即拒绝新打点，清空页面及计时，作废旧渠道版本，后台停止网络监听、定时器和重试任务，清理 SQLite 并尽可能取消在途请求。已送达的请求或已经提交给 SDK 的事件无法撤回。宿主负责保存授权选择并管理 SDK 自身的采集。重新获得授权后显式初始化即可。停止和重新初始化不会重置本进程的启动防重标记。
 
 清理标记保存在独立于 SQLite 的 UserDefaults，只含版本信息，不含事件及用户数据。全局授权清理优先。停止时先登记全局标记，后台清库，成功后才移除对应标记。标记写入异常或全局清理未完成时禁止采集和直发。下次启动先恢复未完成的清理。宿主仍须持久化授权选择，全部存储不可写时不能保证撤销状态跨进程保存。
 
@@ -88,20 +84,21 @@ QSEventAnalytics.addEvent(
 ```
 
 - 业务层传完整事件编码和中文对象名。编码以英文小写字母开头，仅使用英文小写字母、数字、下划线，最长 40 个字符，超长不截断。所有模式的 `addEvent` 都必须传入 `code`、`name` 和 `type`，初始化前后同样校验。插件拼接中文前缀。未传 `belongPage` 时默认归属当前页，跨页面任务需显式传原页面。
-- API 顶层保持 14 个字段。`uuid` 是 QSDeviceInfo 提供的用户标识。每次普通事件生成一个 UUID 作为数据库主键及 `eventContent` 中的 `event_id`，调用方同名值会被覆盖。即使没有业务参数，`eventContent` 也会包含标识。API 使用 POST JSON，只有 HTTP 200 且响应中数字 code 等于 0 才算成功。
+- API 顶层保持 14 个字段。`uuid` 是 QSDeviceInfo 提供的用户标识。每次普通事件生成一个 UUID 作为数据库主键及 `eventContent` 中的 `event_id`，调用方同名值会被覆盖。所有事件（含未传 `extra` 时）若未显式传入 `app_version`，会自动补齐当前应用版本号（来自 `QSDeviceInfo.getAppVersion()`）；业务显式传入 `app_version` 时优先保留业务值。API 使用 POST JSON，只有 HTTP 200 且响应中数字 code 等于 0 才算成功。
 - 扩展参数接受字符串、整数、浮点数、布尔值和字符串数组。动态变量可使用 `.string(text)`、`.integer(count)`、`.double(price)`、`.bool(isVIP)`、`.strings(ids)`。布尔值转换成 1 或 0，数组转换成 JSON 字符串。不要在业务层预转义。未知值省略。
-- 可选业务参数与动态参数逐字段校验，空白字段名、NaN 和正负无穷会被剔除并输出脱敏诊断。即使全部可选字段均无效，也会保留合法事件和页面进出计时。必填项错误仍拒绝事件。
+- 可选业务参数逐字段校验，空白字段名、NaN 和正负无穷会被剔除并输出脱敏诊断。即使全部可选字段均无效，也会保留合法事件和页面进出计时。必填项错误仍拒绝事件。
 - 时间戳使用 Int64 毫秒。无所属页时传空字符串。countryCode 和 cityCode 沿用后台的国家名称和城市名称约定。IP 查询失败时三项为空字符串。Debug 发送 dev，Release 发送 prd。
-- Firebase 只调用 `Analytics.logEvent(code, parameters: nil)`，不传任何自定义参数，包括 `event_id`。纯 Firebase 使用相同的三个必填参数，仅在 SDK 派发阶段省略参数。保留名称和前缀会被该渠道跳过。SDK 自动采集信息由宿主管理。
+- Firebase 调用 `Analytics.logEvent(code, parameters: ...)`，将有效业务扩展参数及自动补齐的 `app_version` 一并透传（不含 `event_id`），布尔值转 `1`/`0`，字符串数组转 JSON 字符串，不符合 Firebase 参数键规范的字段会被过滤。纯 Firebase 使用相同的三个必填参数。保留名称和前缀会被该渠道跳过。SDK 自动采集信息由宿主管理。
 - 普通事件同步提交，后台落库和派发。普通接口没有上报结果回调，通过脱敏日志定位问题。App 在冷启动时主动调用 `addEvent(code: "app_launch", name: "App冷启动", type: .appLaunch)`。`app_launch` 与 `.appLaunch` 必须双向匹配，错配或空名称不占用启动名额。每个进程仅接受第一次有效的启动类型提交，重试走原记录。弹窗、曝光、点击、手势、任务、交易结果等由 App 按真实业务事实去重。
 
 | 事件类型 | 枚举 | 后台编码 | 中文名示例 |
 |---|---|---|---|
-| 启动 | appLaunch | in | 启动-App冷启动 |
-| 页面进入 | pageIn | in | 页面进入-首页 |
-| 页面离开 | pageOut | out | 页面离开-首页 |
-| 弹窗显示 | dialogShow | in | 弹窗显示-删除确认 |
-| 弹窗关闭 | dialogClose | out | 弹窗关闭-删除确认 |
+| 启动 | appLaunch | in | App冷启动 |
+| 退后台/退出 | appOut | out | App退后台 |
+| 页面进入 | pageIn | in | 进入-【首页】 |
+| 页面离开 | pageOut | out | 离开-【首页】 |
+| 弹窗显示 | dialogShow | in | 显示-【删除确认】 |
+| 弹窗关闭 | dialogClose | out | 关闭-【删除确认】 |
 | 元素曝光 | expose | load | 元素曝光-订阅商品 |
 | 点击 | click | click | 点击-订阅按钮 |
 | 值改变 | valueChange | click | 值改变-分辨率 |
@@ -110,7 +107,8 @@ QSEventAnalytics.addEvent(
 | 任务成功 | taskSuccess | load | 任务成功-视频导出 |
 | 任务失败 | taskFailure | load | 任务失败-视频导出 |
 | 任务取消 | taskCancel | load | 任务取消-视频导出 |
-| 状态改变 | stateChange | load | 状态改变-会员权益 |
+| 状态改变 | stateChange | load | 状态-会员权益 |
+| 错误 | error | error | 错误-网络超时 |
 
 ## 可靠业务事件（1.0.3）
 
@@ -141,7 +139,7 @@ func confirmed(eventID: String) async throws -> Bool {
 
 ## 页面栈和 Tab
 
-在导航成功、实际展示发生变化时通知一次。由宿主调用 `makePageInstanceId()` 为每个路由实例生成标识，并保存到实例销毁。重建视图、刷新、返回和 Tab 切换均沿用原标识。不同实例即使页面编码相同，也要使用不同标识。此标识仅供本地栈使用，不上传。页面接口传业务编码，如 `home`，最长 31 个字符，插件生成 `page_in_home` 和 `page_out_home`。
+在导航成功、实际展示发生变化时通知一次。由宿主调用 `makePageInstanceId()` 为每个路由实例生成标识，并保存到实例销毁。重建视图、刷新、返回和 Tab 切换均沿用原标识。不同实例即使页面编码相同，也要使用不同标识。此标识仅供本地栈使用，不上传。页面接口传业务编码，如 `home`，最长 40 个字符，页面进出事件直接使用该原始编码，不再拼接 `page_in_` / `page_out_` 前缀。
 
 ```swift
 let home = QSEventAnalytics.makePageInstanceId()
@@ -163,7 +161,7 @@ QSEventAnalytics.pageBack(pageInstanceId: first, toPageInstanceId: home)
 - `replacePage(currentPageInstanceId:pageInstanceId:code:name:extra:)` 校验原栈顶和新实例。禁止重复入栈。替换同编码的不同实例时照常先离开再进入，分别计时。
 - `switchTab(pageInstanceId:code:name:resetToRoot:extra:)` 传该 Tab 的根实例，默认恢复栈顶。根页独立登记，替换栈顶不覆盖登记。普通切换不允许改变根实例，标识不匹配时忽略并记录诊断，即使 `resetToRoot` 为 true 也一样。根页面重建后必须先用 `resetTab(code:newRootPageInstanceId:)` 登记新标识，再用新标识切换。仅重置原根页时省略第二个参数。隐藏 Tab 重置不曝光。重选当前 Tab 且展示未变时不重复曝光。
 - `resetPages(pageInstanceId:code:name:extra:)` 清空全部栈和根页登记，建立新的页面栈。单独结束展示且没有下一页时使用 `pageOut(pageInstanceId:)`。经 `addEvent` 传入页面类型时同样必须提供 `pageInstanceId`，请勿重复通知。可读取 `currentPageCode`、`currentPageData`。预加载、手势取消、导航失败与弹窗覆盖不调用页面接口。
-- 自动进出分别生成独立事件标识。直接来源写入 `source_page`，离开附带 `duration_ms`。页面按单调时钟计时，进入后台暂停，回前台继续。弹窗展示不暂停页面，弹窗自身计时由业务层处理。
+- 自动进出分别生成独立事件标识。导航切换自动生成的 `pageOut` 时间戳为新事件时间戳减 1 毫秒，且仅走 API 通道，不发 Firebase；宿主显式调用 `pageOut(pageInstanceId:)` 使用当次时间戳并按已启用渠道正常派发。直接来源写入 `source_page`，离开附带 `duration_ms`。页面按单调时钟计时，进入后台暂停，回前台继续。弹窗展示不暂停页面，弹窗自身计时由业务层处理。
 
 Tab 根页面首次登记、切换及手动离开后的恢复一律使用 `switchTab()`，不要用 `pageIn()`。例如首页手动离开后重新展示，沿用原根实例。若根页面确已销毁，再执行下面的重建步骤。
 
@@ -183,7 +181,7 @@ QSEventAnalytics.switchTab(pageInstanceId: newHome, code: "home", name: "首页"
 - 每个事件共用一条 SQLite 记录。API 串行取批，网络恢复、定时器及回前台不会并发发送同一事件。Firebase 先提交 SDK，再清除对应待发状态。所有目标都处理完毕后才删除整行。
 - 初始化及清理命令按调用顺序处理。配置过期会阻止发送，已确定的清理仍会执行。API 地址或字段映射变更会取消旧任务、清除旧 API 待发位，不迁移旧记录，不影响 Firebase。仅修改 `ignoreFailedEventCodes`、只切换 Firebase 或重复相同配置会保留原 API 待发记录。
 - API、Firebase 各自登记清理版本，完成后分别移除该版本的标记。仅清除对应版本之前的历史记录。旧任务无法清掉较新的标记。局部清理失败只阻断对应渠道及其直发，标记保留并等待恢复，不影响其他可用渠道。
-- 回调前固定事件标识、时间、会话、页面、来源、业务参数、目标及其配置版本。锁外获取动态参数后复核原目标。保留原会话及原忽略策略，放弃已失效渠道，不补发给新启用渠道。回调期间停止采集则放弃本次事件。首次初始化前产生的事件等待绑定。API 首次构建请求时异步读取用户标识和 IP，完整请求体持久化后复用。各渠道独立检查配置版本。临时初始化失败和重试耗尽时保留待发状态。配置错误、平台不支持或主动关闭渠道时清除相应待发状态，不影响其余渠道。重新启用后不会恢复已清除记录。全部配置均不可用时清除未绑定暂存，停止新增无目标事件。
+- 提交时固定事件标识、时间、会话、页面、来源、业务参数、目标及其配置版本。首次初始化前产生的事件等待绑定。API 首次构建请求时异步读取用户标识和 IP，完整请求体持久化后复用。各渠道独立检查配置版本。临时初始化失败和重试耗尽时保留待发状态。配置错误、平台不支持或主动关闭渠道时清除相应待发状态，不影响其余渠道。重新启用后不会恢复已清除记录。全部配置均不可用时清除未绑定暂存，停止新增无目标事件。
 - 普通事件在数据库无法打开且没有对应清理限制时，已就绪渠道可直接发送。数据库恢复后继续正常缓存和补报。首次写库失败且确认未入库时，沿用原 `event_id` 向就绪渠道直接尝试一次。主键已存在或无法确认写入结果时不重复直发。API 兜底直发最多并发 3 个，超出上限直接放弃，任务完成释放名额，不排队、不重试。数据库故障和并发超限的重复提示限频，接口请求结果不受此限制。未就绪或直发失败可能丢失事件，Firebase 和正常缓存队列不受此上限影响。
 - 已有请求体按原字段映射解析其 JSON 对象和 `eventContent` 中的 JSON 对象。SQLite 主键必须匹配记录 UUID。扩展参数及请求体中的 `event_id` 须与该 UUID 或可靠事件的业务 ID 一致。解码失败、字段缺失、格式非法或标识不一致时删除整条损坏记录，包括其他待发渠道，不重建请求或标识，不记录原始内容。没有生成过请求体的事件仍正常组装，已校验的请求体原样补发。整批损坏时继续读取后续批次。数据库查询或删除失败会暂停当轮处理。
 - 仅取到期记录，首次使用入队时间，失败后使用下次重试时间。按可发送时间、入库顺序排序，每批最多 50 条。网络异常、HTTP 408、429、5xx、标识暂不可用、响应格式错误、业务 code 非零等继续重试。HTTP 400、401、403、404、422 和本地参数或编码错误结束该渠道处理。`ignoreFailedEventCodes` 中的普通事件首次 API 失败后不补报。

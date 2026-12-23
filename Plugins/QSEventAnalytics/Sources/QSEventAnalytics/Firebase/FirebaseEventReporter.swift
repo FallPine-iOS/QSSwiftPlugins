@@ -23,8 +23,8 @@ enum FirebaseEventReporter {
         FirebaseApp.configure(options: options)
     }
 
-    static func send(code: String) {
-        Analytics.logEvent(code, parameters: nil)
+    static func send(code: String, extra: [String: QSEventValue]? = nil, appVersion: String? = nil) {
+        Analytics.logEvent(code, parameters: parameters(from: extra, appVersion: appVersion))
     }
     #endif
 
@@ -42,6 +42,31 @@ enum FirebaseEventReporter {
     static func isValid(code: String) -> Bool {
         QSApiEventModel.validCode(code: code) && !reserved.contains(code) &&
             !["firebase_", "google_", "ga_"].contains(where: code.hasPrefix)
+    }
+
+    static func isValidParameterKey(_ key: String) -> Bool {
+        guard let first = key.utf8.first,
+              (65...90).contains(first) || (97...122).contains(first),
+              key.utf8.count <= 40 else { return false }
+        let lower = key.lowercased()
+        guard !["firebase_", "google_", "ga_"].contains(where: lower.hasPrefix) else { return false }
+        return key.utf8.allSatisfy {
+            (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 95
+        }
+    }
+
+    static func parameters(from extra: [String: QSEventValue]?, appVersion: String? = nil) -> [String: Any]? {
+        var source = extra ?? [:]
+        if source["app_version"] == nil, let appVersion {
+            source["app_version"] = .string(appVersion)
+        }
+        var result: [String: Any] = [:]
+        for (key, value) in source {
+            guard key != "event_id", isValidParameterKey(key), value.isValid,
+                  let converted = try? value.value else { continue }
+            result[key] = converted
+        }
+        return result.isEmpty ? nil : result
     }
 
     private static let reserved: Set<String> = [

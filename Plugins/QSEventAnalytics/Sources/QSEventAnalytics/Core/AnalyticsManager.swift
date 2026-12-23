@@ -147,7 +147,7 @@ actor AnalyticsManager {
                 AnalyticsLog.error(.invalidEvent)
             }
         }
-        if config.firebase != .disabled {
+        if config.firebase != .disabled, record.apiOnly != true {
             if FirebaseEventReporter.isValid(code: record.event.code) {
                 targets.insert(.firebase)
             } else {
@@ -163,7 +163,7 @@ actor AnalyticsManager {
         guard let config = configuration else { return }
         #if os(iOS) || os(macOS) || os(tvOS)
         if targets.contains(.firebase), config.firebase == .ready, canSend(token: config.firebaseVersion, target: .firebase) {
-            FirebaseEventReporter.send(code: record.event.code)
+            FirebaseEventReporter.send(code: record.event.code, extra: record.event.extra, appVersion: record.appVersion)
         }
         #endif
         let token = config.apiVersion
@@ -249,7 +249,10 @@ actor AnalyticsManager {
                     guard canSend(token: token, target: .firebase) else { return }
                     let id = row.record.id
                     // 先交给 SDK，再清除待发位。写回失败时本进程仅重试完成标记。
-                    if handedOff.insert(id).inserted { FirebaseEventReporter.send(code: row.record.event.code) }
+                    if handedOff.insert(id).inserted {
+                        FirebaseEventReporter.send(code: row.record.event.code, extra: row.record.event.extra,
+                                                   appVersion: row.record.appVersion)
+                    }
                     guard token.isActive else { return }
                     try db.complete(id: id, target: .firebase)
                     handedOff.remove(id)

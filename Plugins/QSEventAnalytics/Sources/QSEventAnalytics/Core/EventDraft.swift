@@ -1,15 +1,15 @@
 import Foundation
 
-/// 先固定本次提交的事实，随后才能读取宿主动态参数。
+/// 固定本次提交的事件事实。
 struct EventDraft {
     /// Custom Funcs
 
-    func model(session: String, common: [String: QSEventValue], dynamicKeys: Set<String>) -> QSApiEventModel {
-        var values = history.filter { !dynamicKeys.contains($0.key) }
+    func model(session: String, appVersion: String) -> QSApiEventModel {
+        var values = history
         values.merge(extra) { _, current in current }
-        values.merge(common) { _, dynamic in dynamic }
         if let source { values["source_page"] = .string(source) }
         if type == .pageIn || type == .pageOut { values["duration_ms"] = duration }
+        if values["app_version"] == nil { values["app_version"] = .string(appVersion) }
         values["event_id"] = .string(reliableID ?? id.uuidString)
         values["session_id"] = nil
         return QSApiEventModel(sessionId: session, code: code, name: name, type: type,
@@ -29,4 +29,5 @@ struct EventDraft {
     var source: String?
     var duration: QSEventValue?
     var reliableID: String?
+    var apiOnly = false
 }

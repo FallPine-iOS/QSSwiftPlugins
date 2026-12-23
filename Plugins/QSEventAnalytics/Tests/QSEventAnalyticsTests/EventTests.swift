@@ -5,13 +5,13 @@ final class EventTests: XCTestCase {
     func testAllEventTypes() {
         let types = QSApiEventType.allCases
         XCTAssertEqual(types.map(\.typeCode), [
-            "in", "in", "out", "in", "out", "load", "click", "click",
-            "load", "load", "load", "load", "load", "load"
+            "in", "out", "in", "out", "in", "out", "load", "click", "click",
+            "load", "load", "load", "load", "load", "load", "error"
         ])
         XCTAssertEqual(types.map { $0.eventName(name: "A") }, [
-            "启动-A", "页面进入-A", "页面离开-A", "弹窗显示-A", "弹窗关闭-A", "元素曝光-A",
+            "A", "A", "进入-【A】", "离开-【A】", "显示-【A】", "关闭-【A】", "元素曝光-A",
             "点击-A", "值改变-A", "手势操作-A", "任务开始-A", "任务成功-A", "任务失败-A",
-            "任务取消-A", "状态改变-A"
+            "任务取消-A", "状态-A", "错误-A"
         ])
     }
 
@@ -39,8 +39,22 @@ final class EventTests: XCTestCase {
         let content = try XCTUnwrap(json["content"] as? String)
         let values = try JSONDecoder().decode([String: String].self, from: Data(content.utf8))
         XCTAssertNotNil(UUID(uuidString: values["event_id"] ?? ""))
+        XCTAssertEqual(values["app_version"], "1.0")
         for field in ["ip", "country", "city", "page"] { XCTAssertEqual(json[field] as? String, "") }
         XCTAssertNil(json["eventId"])
+    }
+
+    func testExplicitAppVersionOverridesDefaultInApiAndFirebase() throws {
+        let record = ExampleEvent.record(extra: ["app_version": "9.9.9"])
+        let body = try ApiEventRequest.makeBody(record: record, userId: "uid-1", ip: "", country: "", city: "")
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let content = try XCTUnwrap(json["content"] as? String)
+        let values = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
+        XCTAssertEqual(values["app_version"] as? String, "9.9.9")
+
+        let firebaseParams = try XCTUnwrap(FirebaseEventReporter.parameters(from: record.event.extra, appVersion: record.appVersion))
+        XCTAssertEqual(firebaseParams["app_version"] as? String, "9.9.9")
+        XCTAssertNil(firebaseParams["event_id"])
     }
 
     func testTypedExtraSurvivesStorageAndUpload() throws {
@@ -78,12 +92,46 @@ final class EventTests: XCTestCase {
         }
     }
 
-    func testFirebaseOnlyChecksCode() {
+    func testFirebaseChecksCodeAndConvertsParameters() throws {
         for invalid in ["", "a b", "1click", "ga_test", "Google_foo", "中文", "firebase_bar", "first_open", String(repeating: "x", count: 41)] {
             XCTAssertFalse(FirebaseEventReporter.isValid(code: invalid))
         }
         XCTAssertTrue(FirebaseEventReporter.isValid(code: "click_123"))
         XCTAssertTrue(FirebaseEventReporter.isValid(code: String(repeating: "x", count: 40)))
+
+        let defaultOnly = try XCTUnwrap(FirebaseEventReporter.parameters(from: nil, appVersion: "2.3.4"))
+        XCTAssertEqual(defaultOnly.count, 1)
+        XCTAssertEqual(defaultOnly["app_version"] as? String, "2.3.4")
+
+        let extra: [String: QSEventValue] = [
+            "event_id": "should_skip",
+            "title": "home",
+            "count": 3,
+            "price": 19.5,
+            "is_vip": true,
+            "blocked": false,
+            "tags": ["a", "b"],
+            "bad_nan": .double(.nan),
+            "firebase_reserved": "skip",
+            "google_reserved": "skip",
+            "ga_reserved": "skip",
+            "1digit": "skip",
+            "中文": "skip",
+            String(repeating: "k", count: 41): "skip"
+        ]
+        let params = try XCTUnwrap(FirebaseEventReporter.parameters(from: extra, appVersion: "2.3.4"))
+        XCTAssertNil(params["event_id"])
+        XCTAssertEqual(params["app_version"] as? String, "2.3.4")
+        XCTAssertEqual(params["title"] as? String, "home")
+        XCTAssertEqual(params["count"] as? Int, 3)
+        XCTAssertEqual(params["price"] as? Double, 19.5)
+        XCTAssertEqual(params["is_vip"] as? Int, 1)
+        XCTAssertEqual(params["blocked"] as? Int, 0)
+        let tags = try XCTUnwrap(params["tags"] as? String)
+        XCTAssertEqual(try JSONDecoder().decode([String].self, from: Data(tags.utf8)), ["a", "b"])
+        for skipped in ["bad_nan", "firebase_reserved", "google_reserved", "ga_reserved", "1digit", "中文", String(repeating: "k", count: 41)] {
+            XCTAssertNil(params[skipped])
+        }
     }
 
     func testFailureClassification() {

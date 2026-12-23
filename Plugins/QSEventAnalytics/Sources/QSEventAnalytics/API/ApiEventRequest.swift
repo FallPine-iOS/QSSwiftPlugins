@@ -9,6 +9,7 @@ enum ApiEventRequest {
         guard let name = event.name, let type = event.type else { throw QSEventAnalyticsError.invalidEvent }
         guard let keys = record.names else { throw QSEventAnalyticsError.invalidParameterNames }
         var extra = event.extra ?? [:]
+        if extra["app_version"] == nil { extra["app_version"] = .string(record.appVersion) }
         extra["event_id"] = .string(record.eventID)
         let values = try extra.mapValues { try $0.value }
         let data = try JSONSerialization.data(withJSONObject: values, options: .sortedKeys)
