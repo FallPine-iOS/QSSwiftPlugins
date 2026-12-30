@@ -25,7 +25,7 @@ extension QSPurchase {
                 needsRefresh = false
                 guard let configuration else { break }
                 snapshot = await QSEntitlementScanner.scan(configuration: configuration)
-                guard !needsRefresh, !configuration.vipProductIDs.isEmpty else { continue }
+                guard !needsRefresh else { continue }
                 commit(snapshot: snapshot)
                 await processRenewals(
                     states: snapshot.renewals,

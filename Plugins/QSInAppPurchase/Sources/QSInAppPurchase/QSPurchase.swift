@@ -20,16 +20,13 @@ public final class QSPurchase {
         update(configuration: configuration)
     }
 
-    /// 用于动态下发商品。在删除白名单或更改有效期规则后，停止沿用旧授权。
+    /// 新增排除商品或更改有效期规则后，停止沿用旧授权并重新核验。
     public func update(configuration: QSPurchaseConfiguration) {
         let previous = self.configuration
         self.configuration = configuration
         guard isStarted else { return }
         needsRefresh = true
-        if configuration.vipProductIDs.isEmpty {
-            clearEntitlements()
-            diagnostics.send(value: .emptyVipProductIDs)
-        } else if let previous, !previous.vipProductIDs.isSubset(of: configuration.vipProductIDs)
+        if let previous, !configuration.excludedProductIDs.isSubset(of: previous.excludedProductIDs)
             || previous.nonRenewableDurations != configuration.nonRenewableDurations
             || previous.nonRenewableExpirationPolicy != configuration.nonRenewableExpirationPolicy {
             clearEntitlements()
@@ -116,7 +113,6 @@ public final class QSPurchase {
 
     private func requireConfiguration() throws -> QSPurchaseConfiguration {
         guard isStarted, let configuration else { throw QSPurchaseError.notStarted }
-        guard !configuration.vipProductIDs.isEmpty else { throw QSPurchaseError.emptyVipProductIDs }
         return configuration
     }
 
@@ -151,7 +147,7 @@ public final class QSPurchase {
         var purchaseOptions = options
         var token: UUID?
         if let context {
-            try gate.validate(productType: product.type, configuration: requireConfiguration())
+            try requireConfiguration().validate(productID: productID, productType: product.type)
             do {
                 let id = try await directStore.begin(productID: productID, context: context)
                 token = id
@@ -163,7 +159,7 @@ public final class QSPurchase {
         }
         let result: Product.PurchaseResult
         do {
-            try gate.validate(productType: product.type, configuration: requireConfiguration())
+            try requireConfiguration().validate(productID: productID, productType: product.type)
             result = try await product.purchase(options: purchaseOptions)
         } catch {
             await cancelDirectPurchase(token: token)
@@ -176,13 +172,10 @@ public final class QSPurchase {
             // 新交易重新获得重试次数，保留其他订单已经排定的重试。
             retryIndex = 0
             guard let delivery = try await process(verification: verification) else {
-                // 等待支付期间配置可能已移除该商品。保留未完成交易。
-                if case let .verified(transaction) = verification {
-                    return .pendingDelivery(QSPurchaseTransaction(
-                        transaction: transaction, jwsRepresentation: verification.jwsRepresentation
-                    ))
-                }
-                throw QSPurchaseError.unconfiguredProduct(productID: productID)
+                // 等待支付期间可能新增了排除项或移除了商品时长。保留未完成交易。
+                return .pendingDelivery(QSPurchaseTransaction(
+                    transaction: try verification.payloadValue, jwsRepresentation: verification.jwsRepresentation
+                ))
             }
             switch delivery {
             case let .active(transaction): return .success(transaction)

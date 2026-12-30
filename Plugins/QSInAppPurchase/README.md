@@ -1,6 +1,6 @@
 # QSInAppPurchase
 
-基于 StoreKit 2 的会员内购组件。支持自动续订、非自动续订和非消耗型买断。所有配置的商品共享一个 VIP 状态。插件在本机验签、应用权益并确认交易，不处理消耗品，也不发起业务网络请求。
+基于 StoreKit 2 的会员内购组件。自动续订、非消耗型买断和配置了有效期的非自动续订商品共享一个 VIP 状态，可用 `excludedProductIDs` 排除非会员商品。插件在本机验签、应用权益并确认交易，不处理消耗品，也不发起业务网络请求。
 
 - 首版为 `1.0.0`，仅通过 Swift Package Manager 分发。
 - 支持 iOS 17 和 watchOS 10 及以上，清单使用 Swift tools 5.9。
@@ -9,12 +9,25 @@
 
 ## 安装
 
-本地开发时，在 Xcode 的 **File → Add Package Dependencies → Add Local** 中选择包含本文件的目录，向应用目标添加 `QSInAppPurchase` 产品。远程安装时使用 `https://github.com/FallPine-iOS/QSInAppPurchase-SPM.git`，选择已发布的版本。若宿主使用 Package.swift，分别将以下声明放入包依赖和目标依赖中。
+本地开发时，在 Xcode 的 **File → Add Package Dependencies → Add Local** 中选择包含本文件的目录，向应用目标添加 `QSInAppPurchase` 产品。远程安装时使用 `https://github.com/FallPine-iOS/QSInAppPurchase-SPM.git`，选择 `2.0.0` 或更新版本。若宿主使用 Package.swift，分别将以下声明放入包依赖和目标依赖中。
 
 ```swift
-.package(url: "https://github.com/FallPine-iOS/QSInAppPurchase-SPM.git", from: "1.0.4")
+.package(url: "https://github.com/FallPine-iOS/QSInAppPurchase-SPM.git", from: "2.0.0")
 .product(name: "QSInAppPurchase", package: "QSInAppPurchase-SPM")
 ```
+
+## 2.0.0 会员商品与升级
+
+如果所有自动续订和非消耗型商品都提供 VIP，且没有非自动续订商品，启动时可直接使用默认配置。
+
+```swift
+QSPurchase.shared.start(configuration: QSPurchaseConfiguration())
+```
+
+- 从白名单版本升级时，删除 `vipProductIDs` 参数。只把去广告、主题包等**非会员商品**的 ID 填入 `excludedProductIDs`，不要照搬原会员列表。旧版 `1.0.4` 不支持此参数。
+- 黑名单默认为空。插件从 StoreKit 返回的已验签有效权益中识别自动续订和买断，无需列出已下架的会员 ID。遗漏非会员买断会导致用户被授予永久 VIP，因此首次启动就应传入完整的排除项。
+- 非自动续订仍需在 `nonRenewableDurations` 中提供每个商品的时长，包括参与历史计算的旧商品。黑名单优先于时长配置。
+- 商品信息仍可查询。通过插件购买被排除的商品会抛出 `.excludedProduct(productID:)`。旧错误 `.emptyVipProductIDs` 和 `.unconfiguredProduct` 已移除。被排除的交易不参与会员恢复、续订状态计算和补单，插件不会对其调用 `finish()`。
 
 ## 启动和观察权益
 
@@ -45,7 +58,7 @@ final class Membership {
             }
         ]
         store.start(configuration: QSPurchaseConfiguration(
-            vipProductIDs: ["vip.monthly", "vip.lifetime", "vip.days30", "vip.days90"],
+            excludedProductIDs: ["remove_ads", "theme_pack"],
             nonRenewableDurations: ["vip.days30": 30 * 86400, "vip.days90": 90 * 86400],
             nonRenewableExpirationPolicy: .stackDurations,
             allowsCachedVipHint: true,
@@ -60,7 +73,7 @@ final class Membership {
 - `vipState` 有三个状态。首次扫描完成前为 `.unknown`。验签异常时只暂留对应商品尚未到期的已验证权益，无法确认时回到 `.unknown` 并安排复核。
 - `isVip` 仅在 `.active` 时为真。`cachedIsVipHint` 只用于冷启动占位，授权应读取核验后的状态。
 - `activeVipEntitlements` 提供有效权益及到期时间，买断没有到期时间。`hasHistoryTransactions` 表示当前账号在应用中有过已验证交易，包含非会员商品。
-- 重复启动不会重复注册监听。修改配置可调用 `update(configuration:)`。清空商品名单会重置为 `.unknown` 并发出诊断。插件不会结束未配置商品或消耗品的交易。
+- 重复启动不会重复注册监听。调用 `update(configuration:)` 更新配置会重新扫描权益。新增排除项时先清除旧授权，移除排除项后可重新识别仍有效的权益。
 - SwiftUI 可在视图的 `.task` 中使用 `for await state in QSPurchase.shared.vipStateStream()` 更新视图状态。watchOS 宿主应在 `scenePhase == .active` 时调用 `try await QSPurchase.shared.refreshEntitlements()`。
 
 ## 查询和购买
@@ -96,7 +109,7 @@ func buyMonthly(userID: UUID) async throws {
 | 收到退款、升级或过期交易 | 重算整体权益，确认终态后结束交易。其他仍有效的商品继续授权 |
 | 无法验签 | 报告错误，不授予新权益，也不结束该笔交易 |
 
-待交付订单和临时核验异常按 2、5、15、60、300 秒的间隔自动复核。应用启动、回到前台、手动刷新和更新配置时也会重新检查未完成交易。支付期间如果移除了对应商品，须恢复该商品的配置后才能继续交付。补单结果通过 `observeTransactionUpdates` 和会员状态监听获取。
+待交付订单和临时核验异常按 2、5、15、60、300 秒的间隔自动复核。应用启动、回到前台、手动刷新和更新配置时也会重新检查未完成交易。支付期间如果把商品加入黑名单，插件会保留未完成交易，解除排除后再检查。补单结果通过 `observeTransactionUpdates` 和会员状态监听获取。
 
 购买返回值和交易通知可能涉及同一交易。业务上报请按交易 ID 和退款、升级状态去重。`QSPurchaseTransaction` 提供交易 ID、原始交易 ID、毫秒时间戳、价格、币种、试用标记、账号标识和 JWS 凭据。避免在日志中输出完整凭据。
 

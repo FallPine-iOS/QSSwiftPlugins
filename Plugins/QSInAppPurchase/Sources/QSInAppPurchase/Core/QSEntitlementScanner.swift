@@ -8,7 +8,6 @@ enum QSEntitlementScanner {
 
     static func scan(configuration: QSPurchaseConfiguration) async -> QSEntitlementSnapshot {
         var snapshot = QSEntitlementSnapshot()
-        guard !configuration.vipProductIDs.isEmpty else { return snapshot }
 
         for await result in Transaction.currentEntitlements {
             guard !Task.isCancelled else { return snapshot }
@@ -33,7 +32,7 @@ enum QSEntitlementScanner {
             }
         }
 
-        if configuration.vipProductIDs.contains(where: { configuration.duration(for: $0) != nil }) {
+        if configuration.nonRenewableDurations.keys.contains(where: { configuration.duration(for: $0) != nil }) {
             var history: [QSPurchaseTransaction] = []
             for await result in Transaction.all {
                 guard !Task.isCancelled else { return snapshot }

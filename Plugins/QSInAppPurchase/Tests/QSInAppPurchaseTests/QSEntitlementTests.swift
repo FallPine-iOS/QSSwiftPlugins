@@ -61,6 +61,17 @@ final class QSEntitlementTests: XCTestCase {
         }
     }
 
+    func testExcludedOrdersCannotExtendOrGrantMembership() {
+        let excluded = order(id: 2, product: "other", bought: 10)
+        for policy: QSNonRenewableExpirationPolicy in [.stackDurations, .fromLatestPurchase] {
+            XCTAssertTrue(scan(orders: [excluded], now: 10, policy: policy).entitlements.isEmpty)
+            let snapshot = scan(orders: [order(id: 1), excluded], now: 10, policy: policy)
+            XCTAssertEqual(snapshot.entitlements.map(\.transactionID), [1])
+            XCTAssertEqual(snapshot.nextRecheck, day(value: 30))
+            XCTAssertEqual(snapshot.delivery(for: excluded, now: day(value: 10)), .waiting(excluded))
+        }
+    }
+
     func testExistingMembershipDoesNotProveAnotherPurchase() {
         var snapshot = scan(orders: [order(id: 1)], now: 10)
         snapshot.entitlements.append(order(id: 2, product: "forever", type: .nonConsumable))
@@ -127,7 +138,7 @@ final class QSEntitlementTests: XCTestCase {
         policy: QSNonRenewableExpirationPolicy = .stackDurations
     ) -> QSEntitlementSnapshot {
         let configuration = QSPurchaseConfiguration(
-            vipProductIDs: ["30d", "90d"],
+            excludedProductIDs: ["other"],
             nonRenewableDurations: ["30d": 30 * 86400, "90d": 90 * 86400, "other": 86400],
             nonRenewableExpirationPolicy: policy
         )

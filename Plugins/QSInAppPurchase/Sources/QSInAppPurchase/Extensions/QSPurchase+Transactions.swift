@@ -53,6 +53,8 @@ extension QSPurchase {
     }
 
     private func processInBackground(verification: VerificationResult<Transaction>) async {
+        if case let .unverified(candidate, _) = verification,
+           configuration?.excludedProductIDs.contains(candidate.productID) == true { return }
         do {
             _ = try await process(verification: verification)
         } catch let error as QSPurchaseError {
@@ -116,6 +118,8 @@ extension QSPurchase {
                     scheduleRetry()
                     return delivery
                 }
+                // 回调或异步存储期间配置可能已变更，不能结束已交给宿主处理的交易。
+                guard configuration?.owns(transaction: transaction) == true else { return .waiting(purchase) }
                 // 上次可能在持久化指纹后异常退出，重复指纹也必须能走到这里。
                 await transaction.finish()
             }

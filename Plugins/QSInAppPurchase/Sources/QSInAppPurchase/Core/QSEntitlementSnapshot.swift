@@ -16,7 +16,7 @@ struct QSEntitlementSnapshot: Sendable {
         for transaction in transactions where transaction.productType == .nonRenewable {
             if transaction.isRevoked || transaction.isUpgraded {
                 revoked.insert(transaction.transactionID)
-            } else if configuration.vipProductIDs.contains(transaction.productID) {
+            } else {
                 valid[transaction.transactionID] = transaction
             }
         }

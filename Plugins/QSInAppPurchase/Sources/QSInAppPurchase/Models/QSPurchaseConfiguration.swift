@@ -6,13 +6,13 @@ public struct QSPurchaseConfiguration: Equatable, Sendable {
     /// System Funcs
 
     public init(
-        vipProductIDs: Set<String>,
+        excludedProductIDs: Set<String> = [],
         nonRenewableDurations: [String: TimeInterval] = [:],
         nonRenewableExpirationPolicy: QSNonRenewableExpirationPolicy = .stackDurations,
         allowsCachedVipHint: Bool = true,
         enableRenewalEventPersistence: Bool = true
     ) {
-        self.vipProductIDs = vipProductIDs
+        self.excludedProductIDs = excludedProductIDs
         self.nonRenewableDurations = nonRenewableDurations
         self.nonRenewableExpirationPolicy = nonRenewableExpirationPolicy
         self.allowsCachedVipHint = allowsCachedVipHint
@@ -22,25 +22,38 @@ public struct QSPurchaseConfiguration: Equatable, Sendable {
     /// Custom Funcs
 
     func duration(for productID: String) -> TimeInterval? {
-        guard let duration = nonRenewableDurations[productID], duration.isFinite, duration > 0 else { return nil }
+        guard !excludedProductIDs.contains(productID),
+              let duration = nonRenewableDurations[productID], duration.isFinite, duration > 0 else { return nil }
         return duration
     }
 
     @available(macOS 14, *)
     func owns(transaction: Transaction) -> Bool {
-        guard vipProductIDs.contains(transaction.productID) else { return false }
-        switch transaction.productType {
-        case .nonConsumable, .autoRenewable: return true
-        case .nonRenewable: return duration(for: transaction.productID) != nil
-        default: return false
+        (try? validate(productID: transaction.productID, productType: transaction.productType)) != nil
+    }
+
+    /// 购买前和处理历史交易时使用相同规则，不依赖当前在售商品列表。
+    @available(macOS 14, *)
+    func validate(productID: String, productType: Product.ProductType) throws {
+        guard !excludedProductIDs.contains(productID) else {
+            throw QSPurchaseError.excludedProduct(productID: productID)
+        }
+        switch productType {
+        case .nonConsumable, .autoRenewable:
+            return
+        case .nonRenewable:
+            guard duration(for: productID) != nil else {
+                throw QSPurchaseError.missingNonRenewableDuration(productID: productID)
+            }
+        default:
+            throw QSPurchaseError.unsupportedProductType(productID: productID, productType: productType)
         }
     }
 
     /// Properties
 
-    /// 显式配置的会员商品 ID 白名单（必填）。
-    /// 库只负责该名单内的自动续订、会员买断及配置了有效期的非自动续订商品。
-    public var vipProductIDs: Set<String>
+    /// 非会员商品 ID 黑名单。默认接管所有自动续订、非消耗型买断及配置了有效期的非自动续订商品。
+    public var excludedProductIDs: Set<String>
 
     /// 非自动续订商品的有效期映射（Key 为商品 ID，Value 为单次购买有效时长，单位：秒）。
     public var nonRenewableDurations: [String: TimeInterval]

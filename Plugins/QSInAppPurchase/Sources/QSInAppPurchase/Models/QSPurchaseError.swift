@@ -6,10 +6,8 @@ import StoreKit
 public enum QSPurchaseError: LocalizedError, Equatable, Sendable {
     /// 尚未调用 `start(configuration:)` 启动内购模块
     case notStarted
-    /// 配置的 `vipProductIDs` 为空
-    case emptyVipProductIDs
-    /// 商品不在 `vipProductIDs` 名单内
-    case unconfiguredProduct(productID: String)
+    /// 商品已被 `excludedProductIDs` 排除
+    case excludedProduct(productID: String)
     /// 不支持的商品类型（例如消耗品）
     case unsupportedProductType(productID: String, productType: Product.ProductType)
     /// 非自动续订商品未配置有效时长
@@ -60,10 +58,8 @@ public enum QSPurchaseError: LocalizedError, Equatable, Sendable {
         switch self {
         case .notStarted:
             return "请先调用 QSPurchase.shared.start(configuration:) 完成初始化配置"
-        case .emptyVipProductIDs:
-            return "vipProductIDs 不能为空，请至少配置一个会员商品 ID"
-        case let .unconfiguredProduct(productID):
-            return "商品未在 vipProductIDs 中配置：\(productID)"
+        case let .excludedProduct(productID):
+            return "商品已被 excludedProductIDs 排除：\(productID)"
         case let .unsupportedProductType(productID, productType):
             return "不支持的商品类型：\(productID)（\(productType.rawValue)）"
         case let .missingNonRenewableDuration(productID):
