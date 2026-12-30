@@ -103,8 +103,9 @@ extension QSPurchase {
                 do {
                     let active: Bool
                     if case .active = delivery { active = true } else { active = false }
+                    // 使用与购买返回值相同的交付结果，保留宽限期或累加后的有效到期时间。
                     if let event = try await directStore.resolve(
-                        purchase: purchase, reason: transaction.reason,
+                        purchase: value, reason: transaction.reason,
                         ownership: transaction.ownershipType, active: active
                     ) {
                         successObservers.send(value: event)

@@ -12,7 +12,7 @@
 本地开发时，在 Xcode 的 **File → Add Package Dependencies → Add Local** 中选择包含本文件的目录，向应用目标添加 `QSInAppPurchase` 产品。远程安装时使用 `https://github.com/FallPine-iOS/QSInAppPurchase-SPM.git`，选择已发布的版本。若宿主使用 Package.swift，分别将以下声明放入包依赖和目标依赖中。
 
 ```swift
-.package(url: "https://github.com/FallPine-iOS/QSInAppPurchase-SPM.git", from: "1.0.3")
+.package(url: "https://github.com/FallPine-iOS/QSInAppPurchase-SPM.git", from: "1.0.4")
 .product(name: "QSInAppPurchase", package: "QSInAppPurchase-SPM")
 ```
 
@@ -120,9 +120,12 @@ func acknowledge(event: QSPurchaseSuccess) async throws {
 }
 ```
 
-- 在首次购买前注册观察并读取遗留事件。成功记录包含交易 ID、商品 ID、购买时间和原始上下文。上下文仅传简短业务字段，不要传入凭据、个人信息或交易签名。
+- 在首次购买前注册观察并读取遗留事件。即时返回的 `.success(transaction)` 和 `observePurchaseSuccess` 可能对应同一笔交易，业务上报按 `transactionID` 去重。
+- 从 `1.0.4` 起，新生成的 `QSPurchaseSuccess` 与 `.success` 使用同一份交付结果。实时事件和重启后读取的待确认记录均提供商品 ID 与类型、当前及原始交易 ID、当前及原始购买时间、有效到期时间、撤销和升级状态、价格、币种、试用标记及 `appAccountToken`。两者均可使用 `transactionIDString`、`originalTransactionIDString`、`purchaseTimestampMs`、`originalPurchaseTimestampMs` 和 `priceString`。
+- 旧版待确认记录仍可读取和确认。旧记录未保存的 `originalTransactionID`、`originalPurchaseDate` 等新增字段为 `nil`，不会用本次交易信息填充。
+- 成功事件额外保留发起购买时的 `context`，JWS 签名凭据仅由 `QSPurchaseTransaction` 提供。上下文仅传简短业务字段，不要传入凭据、个人信息或交易签名。
 - 支付前原子保存关联信息。仅已验签、本人购买、原因为主动购买、令牌与商品匹配且交付生效的交易才进入成功队列。自动续费、家庭共享、普通恢复及无法关联的交易不会产生新成功记录。取消和明确失败时结束本次请求，待批准和待交付记录留待后续交易更新或重启补单。
-- 主动购买记录位于 Application Support，和 StoreKit 交易交付分开确认。请求记录无法写入时仍允许正常支付并发出存储诊断，此时无法可靠归属的交易不生成事件。业务端需按交易 ID 去重，确认失败时下次读取待处理结果再确认。
+- 主动购买记录位于 Application Support，和 StoreKit 交易交付分开确认。请求记录无法写入时仍允许正常支付并发出存储诊断，此时无法可靠归属的交易不生成事件。确认失败时下次读取待处理结果再确认。
 
 ## 恢复与有效期
 

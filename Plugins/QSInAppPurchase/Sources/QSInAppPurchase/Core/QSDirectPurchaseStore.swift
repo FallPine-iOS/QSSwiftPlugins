@@ -31,8 +31,7 @@ actor QSDirectPurchaseStore {
         var ledger = try load()
         guard ledger.matches(token: token, productID: purchase.productID) else { return nil }
         let success = ledger.resolve(
-            token: token, productID: purchase.productID, transactionID: purchase.transactionID,
-            purchaseDate: purchase.purchaseDate, active: active && !purchase.isRevoked && !purchase.isUpgraded
+            token: token, purchase: purchase, active: active && !purchase.isRevoked && !purchase.isUpgraded
         )
         try save(ledger: ledger)
         return success

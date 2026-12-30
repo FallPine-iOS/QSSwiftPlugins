@@ -23,13 +23,12 @@ struct QSDirectPurchaseLedger: Codable, Sendable {
         requests[token] = nil
     }
 
-    mutating func resolve(token: UUID, productID: String, transactionID: UInt64, purchaseDate: Date,
-                          active: Bool) -> QSPurchaseSuccess? {
-        guard let request = requests[token], request.productID == productID else { return nil }
+    @available(macOS 14, *)
+    mutating func resolve(token: UUID, purchase: QSPurchaseTransaction, active: Bool) -> QSPurchaseSuccess? {
+        guard let request = requests[token], request.productID == purchase.productID else { return nil }
         requests[token] = nil
-        guard active, !pending.contains(where: { $0.transactionID == transactionID }) else { return nil }
-        let event = QSPurchaseSuccess(productID: productID, transactionID: transactionID,
-                                      purchaseDate: purchaseDate, context: request.context)
+        guard active, !pending.contains(where: { $0.transactionID == purchase.transactionID }) else { return nil }
+        let event = QSPurchaseSuccess(purchase: purchase, context: request.context)
         pending.append(event)
         return event
     }
